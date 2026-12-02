@@ -387,9 +387,6 @@ uint8_t font_line_readout;
 
 /* FUNCTIONS ***********************************************************************/
 
-// Explicit declarations for the example-private functions and Arduino sketches.
-static inline int16_t scalePosition(uint32_t size, uint16_t num, uint16_t den);
-
 // #################################################################################
 // ###                         General Helper Functions                          ###
 // #################################################################################
@@ -407,179 +404,297 @@ static inline int16_t scalePosition(uint32_t size, uint16_t num, uint16_t den)
 // #################################################################################
 
 /**
- * @brief Function to dynamically create a gradient from a bitmap and a rectangle
- *   which can also be used to colour alpha blended shapes.
- * @details This can be used after a shape has been created in the alpha buffer
- *   to colour the shape using the
- *   EVE_BLEND_FUNC(EVE_BLEND_DST_ALPHA, EVE_BLEND_ONE_MINUS_DST_ALPHA);
- *   blend function. It works by using the inverse alpha values from an inbuilt
- *   gradient bitmap and layering colour based on these alpha values of a rectangle
- *   shape drawn beneath the bitmap. Otherwise, it can be used to create a normal
- *   rectangular gradient that can be faded using the COLOR_A command preceding
- *   the call to the function.
+ * @brief Draw a rectangular gradient using the internal EVE gradient bitmap.
  *
- * @param grad_x x value on screen for the gradient
- * @param grad_y y value on screen for the gradient
- * @param width width of the gradient
- * @param height height of the gradient
- * @param colour1 colour used in the gradient bitmap
- * @param colour2 base colour used for the rectangle the gradient is applied on top of
- * @param alpha_compositing boolean to determine if the gradient is in an alpha-composited shape
- * @param mirror boolean to determine if the gradient bitmap needs mirrored
- * @param vert boolean to determine if we wish the gradient to run vertically or horizontally
+ * @details Renders a horizontal or vertical gradient between two RGB
+ *          colours, with optional mirroring of the gradient direction.
+ *
+ *          When alpha compositing is disabled, the current COLOR_A value
+ *          determines the opacity of the gradient.
+ *
+ *          When alpha compositing is enabled, the destination alpha
+ *          buffer determines the coverage of the gradient.
+ *
+ *          EVE1 and EVE2 use three-pass bitmap blending for standard
+ *          gradients, attenuating the background before adding two
+ *          complementary colour contributions.
+ *
+ *          Alpha-composited gradients on EVE1 and EVE2 use a two-pass
+ *          blending technique which modifies the destination alpha
+ *          buffer and may produce inaccurate results in regions with
+ *          fractional alpha coverage.
+ *
+ *          EVE3 onwards uses bitmap swizzling and complementary colour
+ *          contributions to preserve fractional alpha coverage.
+ *
+ * @note No additional RAM_G or RAM_PAL allocation is required.
+ * @note Uses bitmap handle 15 for the internal gradient bitmap.
+ * @note The caller must configure the appropriate colour mask,
+ *       stencil, tag and alpha-test settings before calling.
+ *
+ * @param grad_x X coordinate of the gradient.
+ * @param grad_y Y coordinate of the gradient.
+ * @param width Width of the gradient in pixels.
+ * @param height Height of the gradient in pixels.
+ * @param colour1 First RGB gradient colour (0xRRGGBB).
+ * @param colour2 Second RGB gradient colour (0xRRGGBB).
+ * @param alpha_compositing Enable destination-alpha compositing.
+ * @param mirror Reverse the gradient direction.
+ * @param vert Select a vertical rather than horizontal gradient.
  */
-void addRectangularGradient(int16_t grad_x, int16_t grad_y, uint16_t width, uint16_t height, uint32_t colour1, uint32_t colour2, bool alpha_compositing, bool mirror, bool vert)
+void addGradientRectangular(int16_t grad_x, int16_t grad_y, uint16_t width, uint16_t height, uint32_t colour1, uint32_t colour2, bool alpha_compositing, bool mirror, bool vert)
 {
+    // Ensure valid gradient dimensions
+    if (!width || !height || grad_x < 0 || grad_y < 0)
+        return;
 
-    // scissor to the size of the gradient we want to create
-    // this is required as we are using the wrapx/wrapy = REPEAT in the BITMAP_SIZE
-    // call which requires the values to be a power of 2 for height or width or
-    // the bitmap data becomes undefined past the wrap section. If we use a
-    // scissor here it will prevent the
-    // undefined data being rendered if the height/width aren't a power of 2
+    colour1 &= 0xFFFFFFUL;
+    colour2 &= 0xFFFFFFUL;
+
+    // Calculate vertex coordinates used in function
+    const int16_t x0 = (int16_t)((int32_t)grad_x * pix_precision);
+    const int16_t y0 = (int16_t)((int32_t)grad_y * pix_precision);
+
+    // Select the source of alpha coverage
+    const uint8_t blend_src = alpha_compositing ? EVE_BLEND_DST_ALPHA : EVE_BLEND_SRC_ALPHA;
+    // Select the dest of alpha coverage
+    uint8_t blend_dst = alpha_compositing ? EVE_BLEND_ONE_MINUS_DST_ALPHA : EVE_BLEND_ONE_MINUS_SRC_ALPHA;
+
+    //--------------------------------------------------------------------------
+    // Calculate bitmap transformation
+    //--------------------------------------------------------------------------
+
+    // Set size varaible
+    const int32_t size = vert ? height : width;
+
+    // Use the full 512-texel internal gradient bitmap
+    const int32_t extent = (512L * 256L) - 1;
+
+    // Set scale and offset being used
+    int32_t scale = (size > 1) ? extent / size : 0;
+    int32_t offset = (size > 1) ? 0 : extent / 2;
+
+    // if the gradient is mirrored
+    if (mirror)
+    {
+        scale = -scale;
+        offset = extent - offset;
+    }
+
+    //--------------------------------------------------------------------------
+    // Configure graphics context
+    //--------------------------------------------------------------------------
+
+    // Save graphics contexy
+    EVE_SAVE_CONTEXT();
+
+    // Scissor to size of gradient
     EVE_SCISSOR_XY(grad_x, grad_y);
     EVE_SCISSOR_SIZE(width, height);
-    // are we using this gradient in an alpha-composited shape?
-    // if we aren't, we need to draw it before the gradient
-    if (!alpha_compositing) {
-        // save context
-        EVE_SAVE_CONTEXT();
-        // draw a rectangle of the colour we want to blend the gradient into
-        EVE_BEGIN(EVE_BEGIN_RECTS);
-        EVE_COLOR_RGB(((uint8_t)(colour2 >> 16)), ((uint8_t)(colour2 >> 8)), ((uint8_t)(colour2)));
-        EVE_VERTEX2F((grad_x * pix_precision), (grad_y * pix_precision));
-        EVE_VERTEX2F(((grad_x + width) * pix_precision), ((grad_y + height) * pix_precision));
-        // end rectangles
-        EVE_END();
 
-    }
-    // we want to use the inbuilt gradient bitmap utilised in CMD_GRADIENT to apply a gradient to our arc gauges
-    EVE_BEGIN(EVE_BEGIN_BITMAPS);
-    // assign this the bitmap handle that CMD_GRADIENT would use for it
+    // Preserve the caller's alpha for standard gradients
+    if (alpha_compositing)
+        EVE_COLOR_A(255);
+
+    //--------------------------------------------------------------------------
+    // Configure the internal gradient bitmap
+    //--------------------------------------------------------------------------
+
+    // Use handle that CMD_GRADIENT command would use
     EVE_BITMAP_HANDLE(15);
-    if (!vert) {
-#if IS_EVE_API (1)
-        EVE_BITMAP_SOURCE(-261517);
-        EVE_BITMAP_LAYOUT(EVE_FORMAT_L8, 512, 1);
-#elif IS_EVE_API (2,3,4)
-        // configure bitmap with standard parameters
-        EVE_CMD_SETBITMAP(2097256, EVE_FORMAT_L8, 512, 1);
-#elif IS_EVE_API (5)
-        // configure bitmap with standard parameters
-        EVE_CMD_SETBITMAP(0, EVE_FORMAT_L8, 512, 1);
-        EVE_BITMAP_SOURCE_H(7);
-        EVE_BITMAP_SOURCE(15728672);
-#endif
-        // set the width/height to the input value and wrap along the y axis (to repeat bitmap data)
-        if (width > 511 || height > 511) {
-#if IS_EVE_API (2,3,4,5)
-            EVE_BITMAP_SIZE_H((width >> 9), (height >> 9));
-#endif
-            EVE_BITMAP_SIZE(EVE_FILTER_NEAREST, EVE_WRAP_BORDER, EVE_WRAP_REPEAT, width, height);
-        }
-        else {
-            EVE_BITMAP_SIZE(EVE_FILTER_NEAREST, EVE_WRAP_BORDER, EVE_WRAP_REPEAT, width, height);
-        }
-        // scale the bitmap width to the size we need
-        EVE_CMD_LOADIDENTITY();
-        // scale by width in the x axis to mirror the image and scale to the height we need
-        // mirror with a multiplication of -1 if required
-        if (!mirror) {
-            EVE_CMD_SCALE(((width * 65536) / 512), 0); // 512 is the size of the original bitmap
-        }
-        else {
-            // adjust the translation to where the bitmap will start rendering when scaled
-            EVE_CMD_TRANSLATE((width * 65536), 0);
-            // scale
-            // add 1 here as the mirror scale can sometimes shrink the desired bitmap slightly
-            // 512 is the size of the original bitmap
-            EVE_CMD_SCALE((((width + 1) * 65536) / 512) * -1, 0);
-        }
-        // set new bitmap transform matrix
-        EVE_CMD_SETMATRIX();
-    }
-    else {
-        // normally this bitmap is 512 x 1, but as we want to use it vertically we can set it to be 1 x 512
+    EVE_CELL(0);
+
+    // Set bitmap source
 #if IS_EVE_API(1)
-        EVE_BITMAP_SOURCE(-261517);
-        EVE_BITMAP_LAYOUT(EVE_FORMAT_L8, 1, 512);
+    EVE_BITMAP_SOURCE(-261517);
 #elif IS_EVE_API(2,3,4)
-        EVE_CMD_SETBITMAP(2097256, EVE_FORMAT_L8, 1, 512);
+    EVE_BITMAP_SOURCE(2097256);
 #elif IS_EVE_API(5)
-// configure bitmap with standard parameters
-        EVE_CMD_SETBITMAP(0, EVE_FORMAT_L8, 1, 512);
-        EVE_BITMAP_SOURCE_H(7);
-        EVE_BITMAP_SOURCE(15728672);
+    EVE_BITMAP_SOURCE_H(7);
+    EVE_BITMAP_SOURCE(15728672);
 #endif
-        // set the width/height to the input value and wrap along the x axis (to repeat bitmap data)
-        if (width > 511 || height > 511) {
+
 #if IS_EVE_API(2,3,4,5)
-            EVE_BITMAP_SIZE_H((width >> 9), (height >> 9));
+    // Set bitmap layouot_h and size_h
+    EVE_BITMAP_LAYOUT_H(0, 0);
+    EVE_BITMAP_SIZE_H(width >> 9, height >> 9);
+
 #endif
-            EVE_BITMAP_SIZE(EVE_FILTER_NEAREST, EVE_WRAP_REPEAT, EVE_WRAP_BORDER, width, height);
-        }
-        else {
-            EVE_BITMAP_SIZE(EVE_FILTER_NEAREST, EVE_WRAP_REPEAT, EVE_WRAP_BORDER, width, height);
-        }
-        // scale the bitmap height to the size we need
-        EVE_CMD_LOADIDENTITY();
-        // scale by grad_size in the y axis to mirror the image and scale to the height we need
-        // mirror with a multiplication of -1 if required
-        if (!mirror) {
-            // scale
-            EVE_CMD_SCALE(0, ((height * 65536) / 512)); // 512 is the size of the original bitmap
-        }
-        else {
-            // adjust the translation to where the bitmap will start rendering when scaled
-            EVE_CMD_TRANSLATE(0, (height * 65536));
-            // scale
-            // add 1 here as the mirror scale can sometimes shrink the desired bitmap slightly
-            // 512 is the size of the original bitmap
-            EVE_CMD_SCALE(0, (((height + 1) * 65536) / 512) * -1);
-        }
-        // set new bitmap transform matrix
-        EVE_CMD_SETMATRIX();
-    }
-    // place the gradient on screen using the input colour
-    EVE_COLOR_RGB(((uint8_t)(colour1 >> 16)), ((uint8_t)(colour1 >> 8)), ((uint8_t)(colour1)));
-    EVE_VERTEX2F((grad_x * pix_precision), (grad_y * pix_precision));
 
-    // end bitmaps
-    EVE_END();
-    // are we using this gradient in an alpha-composited shape?
-    // if we are we need to draw this after the gradient
-    if (alpha_compositing) {
-        // draw a rectangle of the colour we want to blend the gradient into
-        // NOTE: because the preceding BLEND_FUNC call is
-        // EVE_BLEND_FUNC(EVE_BLEND_DST_ALPHA, EVE_BLEND_ONE_MINUS_DST_ALPHA);
-        // this rectangle has to be rendered after the gradient
-        EVE_BEGIN(EVE_BEGIN_RECTS);
-        EVE_COLOR_RGB(((uint8_t)(colour2 >> 16)), ((uint8_t)(colour2 >> 8)), ((uint8_t)(colour2)));
-        EVE_VERTEX2F((grad_x * pix_precision), (grad_y * pix_precision));
-        EVE_VERTEX2F(((grad_x + width) * pix_precision), ((grad_y + height) * pix_precision));
-        // end rectangles
-        EVE_END();
-    }
-    else {
-        // restore context
-        EVE_RESTORE_CONTEXT();
-    }
-
-    // reset scissor
-    EVE_SCISSOR_XY(0, 0);
-#if IS_EVE_API(1) // max values for command are different for FT80x
-    EVE_SCISSOR_SIZE(512, 512);
+#if IS_EVE_API(3,4,5)
+    // Map bitmap alpha intensity into RGB.
+    // Set bitmap alpha to one before COLOR_A modulation.
+    EVE_BITMAP_LAYOUT(EVE_GLFORMAT, 512, 1);
+    EVE_BITMAP_EXT_FORMAT(EVE_FORMAT_L8);
+    EVE_BITMAP_SWIZZLE(5, 5, 5, 1);
 #else
-    EVE_SCISSOR_SIZE(2048, 2048);
+    // Set bitmap layout
+    EVE_BITMAP_LAYOUT(EVE_FORMAT_L8, 512, 1);
 #endif
 
+    // Set bitmap size
+    EVE_BITMAP_SIZE(EVE_FILTER_NEAREST, EVE_WRAP_BORDER, EVE_WRAP_REPEAT, width, height);
+
+    //--------------------------------------------------------------------------
+    // Configure common bitmap transformation coefficients
+    //--------------------------------------------------------------------------
+
+    EVE_BITMAP_TRANSFORM_D(0);
+    EVE_BITMAP_TRANSFORM_E(0);
+    EVE_BITMAP_TRANSFORM_F(0);
+
+    // Clear the unused transformation coefficient
+    if (vert)
+        EVE_BITMAP_TRANSFORM_A(0);
+    else
+        EVE_BITMAP_TRANSFORM_B(0);
+
+    // Begin bitmaps
+    EVE_BEGIN(EVE_BEGIN_BITMAPS);
+
+    //--------------------------------------------------------------------------
+    // Pass 1: Attenuate the background for legacy standard gradients
+    //--------------------------------------------------------------------------
+
+#if IS_EVE_API(1,2)
+    if (!alpha_compositing)
+    {
+        // Disable scaling along the gradient axis
+        if (vert)
+            EVE_BITMAP_TRANSFORM_B(0);
+        else
+            EVE_BITMAP_TRANSFORM_A(0);
+
+        // Sample the final fully opaque texel of the internal bitmap
+        EVE_BITMAP_TRANSFORM_C(extent);
+        // Attenuate the existing background according to COLOR_A
+        EVE_BLEND_FUNC(EVE_BLEND_ZERO, EVE_BLEND_ONE_MINUS_SRC_ALPHA);
+        // Draw bitmap
+        EVE_VERTEX2F(x0, y0);
+        // Select additive blending for subsequent colour contributions
+        blend_dst = EVE_BLEND_ONE;
+    }
+#endif
+
+    // Configure blending for the gradient colour contributions
+    EVE_BLEND_FUNC(blend_src, blend_dst);
+
+    //--------------------------------------------------------------------------
+    // Configure the gradient bitmap transformation
+    //--------------------------------------------------------------------------
+
+    // Scale the bitmap as required from the input size
+    if (vert)
+        EVE_BITMAP_TRANSFORM_B(scale);
+    else
+        EVE_BITMAP_TRANSFORM_A(scale);
+
+    EVE_BITMAP_TRANSFORM_C(offset);
+
+    //--------------------------------------------------------------------------
+    // Render gradient
+    //--------------------------------------------------------------------------
+
+#if IS_EVE_API(3,4,5)
+    // Maintain the original colour ordering for both blending modes
+    const uint32_t first_colour =  alpha_compositing ? colour2 : colour1;
+    const uint32_t second_colour = alpha_compositing ? colour1 : colour2;
+
+    // First colour contribution and background attenuation
+    EVE_COLOR_RGB(((uint8_t)(first_colour >> 16)), ((uint8_t)(first_colour >> 8)), ((uint8_t)(first_colour)));
+    // Draw bitmap
+    EVE_VERTEX2F(x0, y0);
+
+    // Add the complementary colour contribution
+    if (second_colour)
+    {
+        // Reverse the active bitmap transformation coefficient (flip bitmap)
+        if (vert)
+            EVE_BITMAP_TRANSFORM_B(-scale);
+        else
+            EVE_BITMAP_TRANSFORM_A(-scale);
+
+        EVE_BITMAP_TRANSFORM_C(extent - offset);
+
+        // Set blend function
+        EVE_BLEND_FUNC(blend_src, EVE_BLEND_ONE);
+        // Second colour contribution
+        EVE_COLOR_RGB(((uint8_t)(second_colour >> 16)), ((uint8_t)(second_colour >> 8)), ((uint8_t)(second_colour)));
+        // Draw bitmap
+        EVE_VERTEX2F(x0, y0);
+    }
+#else
+
+    if (!alpha_compositing)
+    {
+        //----------------------------------------------------------------------
+        // Pass 2: Add the first gradient colour contribution
+        //----------------------------------------------------------------------
+
+        if (colour1)
+        {
+            // Set colour
+            EVE_COLOR_RGB(((uint8_t)(colour1 >> 16)), ((uint8_t)(colour1 >> 8)), ((uint8_t)(colour1)));
+            // Draw bitmap
+            EVE_VERTEX2F(x0, y0);
+        }
+
+        //----------------------------------------------------------------------
+        // Pass 3: Add the complementary gradient colour contribution
+        //----------------------------------------------------------------------
+
+        if (colour2)
+        {
+            // Reverse the active bitmap transformation coefficient (flip bitmap)
+            if (vert)
+                EVE_BITMAP_TRANSFORM_B(-scale);
+            else
+                EVE_BITMAP_TRANSFORM_A(-scale);
+
+            EVE_BITMAP_TRANSFORM_C(extent - offset);
+
+            // Additive blending is already configured
+            // Set colour
+            EVE_COLOR_RGB(((uint8_t)(colour2 >> 16)), ((uint8_t)(colour2 >> 8)), ((uint8_t)(colour2)));
+            // Draw bitmap
+            EVE_VERTEX2F(x0, y0);
+        }
+    }
+    else
+    {
+        // Update RGB and alpha simultaneously
+        EVE_COLOR_MASK(1, 1, 1, 1);
+        // Set colour
+        EVE_COLOR_RGB(((uint8_t)(colour1 >> 16)), ((uint8_t)(colour1 >> 8)), ((uint8_t)(colour1)));
+        // Draw bitmap
+        EVE_VERTEX2F(x0, y0);
+        // Complete the gradient using the resulting destination alpha
+        EVE_COLOR_MASK(1, 1, 1, 0);
+        // Set colour
+        EVE_COLOR_RGB(((uint8_t)(colour2 >> 16)), ((uint8_t)(colour2 >> 8)), ((uint8_t)(colour2)));
+        // Draw bitmap
+        EVE_VERTEX2F(x0, y0);
+    }
+#endif
+
+    // End drawing
+    EVE_END();
+
+#if IS_EVE_API(3,4,5)
+    // Restore the default bitmap channel mapping
+    EVE_BITMAP_SWIZZLE(2, 3, 4, 5);
+
+#endif
+
+    // Restore graphics context
+    EVE_RESTORE_CONTEXT();
 }
 
 /**
  * @brief Draws a circular gradient background with an outline.
  * @details Uses a circular stencil to render a gradient with transparency,
  * followed by a separate alpha - buffer blending operation to draw
- * the circular outline.The gradient and outline are rendered
+ * the circular outline. The gradient and outline are rendered
  * independently.
  *
  * @param input_x x value on screen for the gradient.
@@ -590,8 +705,8 @@ void addRectangularGradient(int16_t grad_x, int16_t grad_y, uint16_t width, uint
  * @param colour2 Second gradient colour.
  * @param colourOutline Outline colour.
  */
-void addCircularGradient(uint16_t input_x, uint16_t input_y, uint16_t radius, uint8_t alpha, uint32_t colour1, uint32_t colour2, uint32_t colourOutline)
-{
+void addGradientCircular(uint16_t input_x, uint16_t input_y, uint16_t radius, uint8_t alpha, uint32_t colour1, uint32_t colour2, uint32_t colourOutline) {
+    
     // Ensure radius does not exceed max value considering sizes used in function
     radius = MIN(radius, 510);
 
@@ -645,7 +760,7 @@ void addCircularGradient(uint16_t input_x, uint16_t input_y, uint16_t radius, ui
     EVE_COLOR_A(alpha);
 
     // Add gradient into stencilled shape
-    addRectangularGradient(input_x - radius, input_y - radius, radius * 2, radius * 2, colour1, colour2, false, true, true);
+    addGradientRectangular(input_x - radius, input_y - radius, radius * 2, radius * 2, colour1, colour2, false, true, true);
 
     // Restore graphics context, including the scissor
     EVE_RESTORE_CONTEXT();
@@ -686,7 +801,6 @@ void addCircularGradient(uint16_t input_x, uint16_t input_y, uint16_t radius, ui
 
     // Enable colour writes, preserving the alpha buffer
     EVE_COLOR_MASK(1, 1, 1, 0);
-
     // Blend using the prepared alpha buffer
     EVE_BLEND_FUNC(EVE_BLEND_DST_ALPHA, EVE_BLEND_ONE_MINUS_DST_ALPHA);
 
@@ -711,233 +825,398 @@ void addCircularGradient(uint16_t input_x, uint16_t input_y, uint16_t radius, ui
 // #################################################################################
 
 /**
- * @brief Function to draw a circle gauge.
- * @details This function draws a circular gauge whose unfilled section
- *   is semi-transparent, and whose filled section has the ability to
- *   colour with a gradient fill (or solid colour) dynamically
+ * @brief Draw a circular gauge with a gradient fill.
  *
- * @param centre_x x position for the center of the circle
- * @param centre_y y position for the center of the circle
- * @param radius radius value we wish to use to draw the circle
- * @param thickness thickness value for the circle
- * @param user_value input value to the circle to determine current reading (16-bit)
+ * @details The left and right halves of the gauge are rendered using
+ *          separate vertical gradients with a common colour.
+ *
+ *          The filled and unfilled sections share the same gradients.
+ *          The filled section is fully opaque, whilst the unfilled
+ *          section is rendered with an alpha value of 50 (out of 255).
+ *
+ *          An angular stencil mask determines the filled section,
+ *          and the circular gauge is constructed in the alpha buffer
+ *          to preserve anti-aliased edges.
+ *
+ *          EVE1 and EVE2 reconstruct the original alpha mask to
+ *          calculate complementary gradient colour contributions
+ *          independently, attenuating the background only once.
+ *
+ *          EVE3 onwards uses bitmap swizzling through the
+ *          addGradientRectangular() function, requiring only a
+ *          single construction of the alpha mask.
+ *
+ * @note No additional RAM_G or RAM_PAL allocation is required.
+ * @note The alpha and stencil buffers are modified within the
+ *       bounding rectangle of the gauge.
+ *
+ * @param centre_x Centre X coordinate in pixels.
+ * @param centre_y Centre Y coordinate in pixels.
+ * @param radius Outer radius of the circle in pixels.
+ * @param thickness Thickness of the circular ring in pixels.
+ * @param colour1 Common RGB gradient colour shared by both halves (0xRRGGBB).
+ * @param colour2 Complementary RGB gradient colour for the left half (0xRRGGBB).
+ * @param colour3 Complementary RGB gradient colour for the right half (0xRRGGBB)
+ * @param user_value Gauge fill value in the range 0 to 65535,
+ *                   where 0 is empty and 65535 is fully filled..
  */
-void circleGaugeShadow(int16_t centre_x, int16_t centre_y, uint16_t radius, uint16_t thickness, uint16_t user_value)
-{
+void circleGaugeShadow(int16_t centre_x, int16_t centre_y, uint16_t radius, uint16_t thickness, uint32_t colour1, uint32_t colour2, uint32_t colour3, uint16_t user_value) {
 
-    // local variable for arc fill in degrees
-    uint16_t arc_degrees = (uint16_t)((360UL * user_value) / 0xffffUL);
-    // Ensure the arc_degrees is within limits (0 - 360)
-    arc_degrees = MAX(arc_degrees, 0);
-    arc_degrees = MIN(arc_degrees, 360);
+    // Ensure valid dimensions
+    if (!radius || !thickness || thickness > radius || radius > 511u)
+        return;
 
-    // change this value to alter how transparent the inactive section of the arc is
+    // Alpha value for the unfilled section
     const uint8_t alpha_value = 50;
 
-    // variables for current arc fill
-    int32_t arc_fill_x = 0;
-    int32_t arc_fill_y = 0;
-    //------------------------------------------------------------------------------
-    // Process the angle data which will be used to make a uniform motion of the arc
-    //------------------------------------------------------------------------------
+    // Gradient dimensions, including the anti-aliased edge
+    const uint16_t half_width = radius + 1;
+    const uint16_t diameter = half_width * 2;
 
-    // Calculate the coordinates of the starting point,
-    // the gauge arc and the point at the tip of the arc
-    // for the arc gauge fill itself
-    // multiply by 8 (or 16 for FT80x) so we can feed this number directly in
-    // the VERTEX2F command with our desired pixel precision
-    arc_fill_x = CIRC_X((radius * pix_precision + 8), user_value);
-    arc_fill_y = CIRC_Y((radius * pix_precision + 8), user_value);
-    //------------------------------------------------------------------------------
-    // Write to the alpha buffer and disable writing colours to the screen to make an invisible arc
-    //------------------------------------------------------------------------------
+    if (diameter > 512u)
+        return;
 
-    // save current graphics context
+    // Gradient position
+    const int32_t grad_x = (int32_t)centre_x - half_width;
+    const int32_t grad_y = (int32_t)centre_y - half_width;
+
+    if (grad_x < 0 || grad_y < 0)
+        return;
+
+    // Centre coordinates in vertex units
+    const int32_t cx = (int32_t)centre_x * pix_precision;
+    const int32_t cy = (int32_t)centre_y * pix_precision;
+
+    // Point sizes are specified in 1/16th pixel units
+    const uint16_t outer_point_size = radius * 16;
+    const uint16_t inner_point_size = (radius - thickness) * 16;
+
+    // Use the complementary angular sector for fills >= 180 degrees
+    const bool reverse = (user_value & 0x8000u) != 0;
+
+    //--------------------------------------------------------------------------
+    // Prepare the alpha and stencil buffers
+    //--------------------------------------------------------------------------
+
+    // Save graphics context
     EVE_SAVE_CONTEXT();
 
-    // scissor the area which we wish to draw the arc in
-    EVE_SCISSOR_SIZE((radius * 2) + 1, (radius * 2) + 1);
-    EVE_SCISSOR_XY((centre_x - radius), (centre_y - radius));
-    // set desired pixel precision format
-    // EVE_VERTEX_FORMAT(3);
-    /**
-     * NOTE: set in main display list in this example if required and carried through to this function
-     */
+    // Scissor to size of widget
+    EVE_SCISSOR_XY((uint16_t)grad_x, (uint16_t)grad_y);
+    EVE_SCISSOR_SIZE(diameter, diameter);
 
-     // firstly we want to paint the fill and outline shapes into the alpha buffer,
-     // and use a stencil. disable all colours bar the alpha channel
+    // Clear the alpha and stencil buffers without modifying RGB
     EVE_COLOR_MASK(0, 0, 0, 1);
+    EVE_CLEAR_COLOR_A(0);
+    EVE_CLEAR_STENCIL(reverse ? 1 : 0);
+    EVE_STENCIL_MASK(255);
     EVE_CLEAR(1, 1, 0);
-    // we want to add the fill into the alpha buffer
-    EVE_BLEND_FUNC(EVE_BLEND_ONE, EVE_BLEND_ONE_MINUS_SRC_ALPHA);
+
+    // Stencils preclude using alpha
     EVE_COLOR_A(255);
-    //------------------------------------------------------------------------------
-    // Draw the edge strips (or circle) which will fill in the arc
-    //------------------------------------------------------------------------------
+    // Set stenicl func
+    EVE_STENCIL_FUNC(EVE_TEST_ALWAYS, 0, 255);
 
-    //here we want to start incrementing the stencil buffer
-    EVE_STENCIL_OP(EVE_STENCIL_INCR, EVE_STENCIL_INCR);
-    if (arc_degrees >= 360) {
+    //--------------------------------------------------------------------------
+    // Generate the angular stencil mask
+    //--------------------------------------------------------------------------
 
-        EVE_BEGIN(EVE_BEGIN_POINTS);
-        EVE_POINT_SIZE(radius * 16);
-        EVE_VERTEX2F(((centre_x)*pix_precision), (centre_y)*pix_precision);
+    // No angular mask is required for an empty or completely filled gauge
+    if (user_value && user_value != 0xffffu)
+    {
+        // Calculate the smaller angular sector
+        const uint16_t sector_start = reverse ? user_value : 0;
+        const uint16_t sector_end = reverse ? 0 : user_value;
+        const uint16_t sector_range = reverse ? (uint16_t)(0u - user_value) : user_value;
+
+        // Extend the edge strips beyond the outer circle
+        const int32_t edge_radius = (int32_t)half_width * 2 * pix_precision;
+
+        // Calculate the start coordinates
+        const int16_t start_x = (int16_t)(cx - CIRC_X(edge_radius, sector_start));
+        const int16_t start_y = (int16_t)(cy + CIRC_Y(edge_radius, sector_start));
+
+        // Calculate the end coordinates
+        const int16_t end_x = (int16_t)(cx - CIRC_X(edge_radius, sector_end));
+        const int16_t end_y = (int16_t)(cy + CIRC_Y(edge_radius, sector_end));
+
+        // Construct the angular mask using stencil bit 0
+        EVE_COLOR_MASK(0, 0, 0, 0);
+        EVE_STENCIL_MASK(1);
+
+        // Invert the stencil values where this shape is drawn
+        EVE_STENCIL_OP(EVE_STENCIL_INVERT, EVE_STENCIL_INVERT);
+
+        // Use an edge strip to construct the shape
+        EVE_BEGIN(EVE_BEGIN_EDGE_STRIP_R);
+
+        // Add vertices
+        EVE_VERTEX2F(start_x, start_y);
+        EVE_VERTEX2F((int16_t)cx, (int16_t)cy);
+        EVE_VERTEX2F(end_x, end_y);
+        // Add an intermediate point for sectors greater than 90 degrees
+        if (sector_range > 0x4000u)
+        {
+            const uint16_t a_int = (uint16_t)(sector_start + 0x4000u);
+            const int16_t int_x = (int16_t)(cx - CIRC_X(edge_radius, a_int));
+            const int16_t int_y = (int16_t)(cy + CIRC_Y(edge_radius, a_int));
+
+            EVE_VERTEX2F(int_x, int_y);
+        }
+        EVE_VERTEX2F(start_x, start_y);
     }
-    else {
-        // These are drawn per quadrant as each edge strip will only work well on an angle up to 90 deg
-        // 0 - 89 Deg
-        if ((arc_degrees > 0) && (arc_degrees < 90))
-        {
-            // Edge strip to draw the arc
-            EVE_BEGIN(EVE_BEGIN_EDGE_STRIP_B);
-            EVE_VERTEX2F(((centre_x)*pix_precision), (centre_y)*pix_precision);
-            EVE_VERTEX2F(((centre_x * pix_precision) - arc_fill_x), ((centre_y * pix_precision) + arc_fill_y));
-        }
-        else if (arc_degrees > 0) {
-            // Edge strip to draw the arc
-            EVE_BEGIN(EVE_BEGIN_EDGE_STRIP_B);
-            EVE_VERTEX2F(((centre_x)*pix_precision), (centre_y)*pix_precision);
-            EVE_VERTEX2F(((centre_x - radius) * pix_precision), (centre_y)*pix_precision);
-        }
-        // 90 - 179 deg
-        if ((arc_degrees >= 90) && (arc_degrees < 180))
-        {
-            // Edge strip to draw the arc
-            EVE_BEGIN(EVE_BEGIN_EDGE_STRIP_L);
-            EVE_VERTEX2F(((centre_x)*pix_precision), (centre_y)*pix_precision);
-            EVE_VERTEX2F(((centre_x * pix_precision) - arc_fill_x), (centre_y * pix_precision) + arc_fill_y);
-        }
-        else if (arc_degrees > 90)
-        {
-            // Edge strip to draw the arc
-            EVE_BEGIN(EVE_BEGIN_EDGE_STRIP_L);
-            EVE_VERTEX2F(((centre_x)*pix_precision), (centre_y)*pix_precision);
-            EVE_VERTEX2F(((centre_x)*pix_precision), (centre_y - radius) * pix_precision);
-        }
-        // 180 - 269 deg
-        if ((arc_degrees >= 180) && (arc_degrees < 270))
-        {
-            // Edge strip to draw the arc
-            EVE_BEGIN(EVE_BEGIN_EDGE_STRIP_A);
-            EVE_VERTEX2F(((centre_x - 1) * pix_precision), (centre_y)*pix_precision);
-            EVE_VERTEX2F(((centre_x * pix_precision) - arc_fill_x), (centre_y * pix_precision) + arc_fill_y);
-        }
-        else if (arc_degrees > 180)
-        {
-            // Edge strip to draw the arc
-            EVE_BEGIN(EVE_BEGIN_EDGE_STRIP_A);
-            EVE_VERTEX2F(((centre_x - 1) * pix_precision), (centre_y)*pix_precision);
-            EVE_VERTEX2F(((centre_x + radius + 1) * pix_precision), (centre_y)*pix_precision);
-        }
-        // 270 - 359 deg
-        if ((arc_degrees >= 270) && (arc_degrees < 360))
-        {
-            // Edge strip to draw the arc
-            EVE_BEGIN(EVE_BEGIN_EDGE_STRIP_R);
-            EVE_VERTEX2F(((centre_x)*pix_precision), (centre_y - 1) * pix_precision);
-            EVE_VERTEX2F((centre_x * pix_precision) - arc_fill_x, (centre_y * pix_precision) + arc_fill_y);
-        }
-    }
-    // draw the outer radius here and blend destination alpha to source alpha,
-    // this is so the fill edge strips above only render across this point
-    // and only affect shapes drawn within this point
-    EVE_BLEND_FUNC(EVE_BLEND_DST_ALPHA, EVE_BLEND_SRC_ALPHA);
-    EVE_BEGIN(EVE_BEGIN_POINTS);
-    EVE_POINT_SIZE(radius * 16);
-    EVE_VERTEX2F((centre_x * pix_precision), (centre_y * pix_precision));
-    // here we want to keep the stencil buffer
+
+    // Preserve the angular stencil mask throughout rendering
     EVE_STENCIL_OP(EVE_STENCIL_KEEP, EVE_STENCIL_KEEP);
 
-    //------------------------------------------------------------------------------
-    // Draw the outline section for the arc
-    //------------------------------------------------------------------------------
-    // begin drawing circles for our gauge
-    //------------------------------------------------------------------------------
-    EVE_BEGIN(EVE_BEGIN_POINTS);
-    // set alpha to a lower value so it is see-through
-    EVE_COLOR_A(alpha_value);
-    // add to alpha buffer
-    EVE_BLEND_FUNC(EVE_BLEND_ONE, EVE_BLEND_ONE_MINUS_SRC_ALPHA);
-    // circle outer size
-    EVE_POINT_SIZE(radius * 16);
-    EVE_VERTEX2F((centre_x * pix_precision), (centre_y * pix_precision));
-    // reset alpha to full
-    EVE_COLOR_A(255);
-    // remove from alpha buffer
-    EVE_BLEND_FUNC(EVE_BLEND_ZERO, EVE_BLEND_ONE_MINUS_SRC_ALPHA);
-    // circle inner size
-    EVE_POINT_SIZE((radius - thickness) * 16);
-    EVE_VERTEX2F((centre_x * pix_precision), (centre_y * pix_precision));
+    //--------------------------------------------------------------------------
+    // Construct the circular alpha mask
+    //--------------------------------------------------------------------------
 
-    //------------------------------------------------------------------------------
-    // Draw shapes which will fill the arc
-    //------------------------------------------------------------------------------
-    // re-enable colours
-    EVE_COLOR_MASK(1, 1, 1, 1);
-    // blend in colour
-    EVE_BLEND_FUNC(EVE_BLEND_DST_ALPHA, EVE_BLEND_ONE_MINUS_DST_ALPHA);
-    // draw only where the stencil value is <=1 (unfilled section of arc)
-    EVE_STENCIL_FUNC(EVE_TEST_EQUAL, 1, 255);
-    // colour based on input colour for unfilled section
+    // Enable alpha writes only
+    EVE_COLOR_MASK(0, 0, 0, 1);
+    // Write source alpha directly into the destination alpha buffer
+    EVE_BLEND_FUNC(EVE_BLEND_ONE, EVE_BLEND_ZERO);
+    // Begin points
     EVE_BEGIN(EVE_BEGIN_POINTS);
-    EVE_COLOR_RGB(((uint8_t)(colour1 >> 16)), ((uint8_t)(colour1 >> 8)), ((uint8_t)(colour1)));
-    EVE_POINT_SIZE(radius * 16);
-    EVE_VERTEX2F((centre_x * pix_precision), (centre_y * pix_precision));
-    // draw only where the stencil value is >=2 (section of arc that has been filled)
-    EVE_STENCIL_FUNC(EVE_TEST_GEQUAL, 2, 255);
-    //------------------------------------------------------------------------------
-    // dynamic gradient section to fill based on input fill value
-    //------------------------------------------------------------------------------
-    // we can use a trick here to blend in a gradient to our fill for the arc
-    // we can utilise an L8 bitmap which goes from full alpha (255) to 0, and lay this
-    // on top of our main colour fill to add in a transition from one colour to the
-    // main fill. This gradient is generated in the addRectangularGradient() function
-    // we want to blend a different colour on each side of the arc, so we can use one
-    // gradient blend on each side. Figure out how tall and wide we need the gradient to
-    // actually be for our arc
-    const uint16_t grad_size_height = ((radius + 1) * 2); // + 4 to account for aliased edge
-    const uint16_t grad_size_width = (radius + 1);
-    // call the addGradient function to dynamically create a gradient for each side
-    // of the arc. Position these accordingly to account for the aliased edge of the arc
-    // (as we want to ensure we cover this). We can add a vertical or horizontal gradient
-    // shapes via the function parameters, and mirror the direction if required
-    addRectangularGradient((centre_x - radius - 1), (centre_y - radius - 1), grad_size_width, grad_size_height, colour2, colour1, true, true, true);
-    addRectangularGradient(centre_x, (centre_y - radius - 1), grad_size_width, grad_size_height, colour3, colour1, true, true, true);
-    // NOTE: this trick will not work with the unfilled section of the ARC, as the
-    // unfilled section's alpha value will alter the colour blends, so this can
-    // only be used when we are filling the unfilled section of the arc with a non
-    // blended colour. To overcome this, we could utilise a bitmap here to 'fill'
-    // the alpha composited shape
-    /**
-     * NOTE: we can also repeat the commands in the stencil = 1 block above to simplify the fill technique with a singular colour
-     */
-     // end drawing
+    // Set point size
+    EVE_POINT_SIZE(outer_point_size);
+
+    // Draw the unfilled section
+    if (user_value != 0xffffu)
+    {
+        // Draw only where the stencil is valid for unfilled section
+        EVE_STENCIL_FUNC(EVE_TEST_EQUAL, 0, 1);
+        // Set alpha
+        EVE_COLOR_A(alpha_value);
+        // Draw point
+        EVE_VERTEX2F((int16_t)cx, (int16_t)cy);
+    }
+
+    // Restore full source alpha
+    EVE_COLOR_A(255);
+
+    // Draw the filled section
+    if (user_value)
+    {
+        // Draw only where the stencil is valid for filled section
+        EVE_STENCIL_FUNC(EVE_TEST_EQUAL, 1, 1);
+        // Draw point
+        EVE_VERTEX2F((int16_t)cx, (int16_t)cy);
+    }
+
+    // Remove the inner circle from the alpha buffer
+    EVE_STENCIL_FUNC(EVE_TEST_ALWAYS, 0, 255);
+
+    if (inner_point_size)
+    {
+        EVE_BLEND_FUNC(EVE_BLEND_ZERO, EVE_BLEND_ONE_MINUS_SRC_ALPHA);
+        // Set point size
+        EVE_POINT_SIZE(inner_point_size);
+        // Draw point
+        EVE_VERTEX2F((int16_t)cx, (int16_t)cy);
+    }
+    // End drawing
     EVE_END();
+
+    //--------------------------------------------------------------------------
+    // Apply the gradient colours
+    //--------------------------------------------------------------------------
+
+#if IS_EVE_API(1,2)
+
+   //------------------------------------------------------------------------------
+   // Configure the internal gradient bitmap
+   //------------------------------------------------------------------------------
+
+    const int16_t vx = (int16_t)(grad_x * pix_precision);
+    const int16_t vy = (int16_t)(grad_y * pix_precision);
+
+    // Use the full 512-texel internal gradient bitmap
+    const int32_t extent = (512L * 256L) - 1;
+
+    // Mirrored vertical gradient
+    const int32_t scale = -(extent / diameter);
+
+    // Use the handle that CMD_GRADIENT would use for the bitmap
+    EVE_BITMAP_HANDLE(15);
+    EVE_CELL(0);
+
+    // Set bitmap source
+#if IS_EVE_API(1)
+    EVE_BITMAP_SOURCE(-261517);
+#else
+    EVE_BITMAP_SOURCE(2097256);
+    EVE_BITMAP_LAYOUT_H(0, 0);
+    EVE_BITMAP_SIZE_H(diameter >> 9, diameter >> 9);
+#endif
+    // Set bitmap layout
+    EVE_BITMAP_LAYOUT(EVE_FORMAT_L8, 512, 1);
+
+    // Initially cover the entire circular gauge
+    EVE_BITMAP_SIZE(EVE_FILTER_NEAREST, EVE_WRAP_BORDER, EVE_WRAP_REPEAT, diameter, diameter);
+
+    // Initially sample the final fully opaque texel
+    EVE_BITMAP_TRANSFORM_A(0);
+    EVE_BITMAP_TRANSFORM_B(0);
+    EVE_BITMAP_TRANSFORM_C(extent);
+    EVE_BITMAP_TRANSFORM_D(0);
+    EVE_BITMAP_TRANSFORM_E(0);
+    EVE_BITMAP_TRANSFORM_F(0);
+
+    //--------------------------------------------------------------------------
+    // Attenuate the background using the original alpha mask
+    //--------------------------------------------------------------------------
+
+    // Begin bitmaps 
+    EVE_BEGIN(EVE_BEGIN_BITMAPS);
+    // Write only to the colour channels
+    EVE_COLOR_MASK(1, 1, 1, 0);
+    // Set initial blend funciton
+    EVE_BLEND_FUNC(EVE_BLEND_ZERO, EVE_BLEND_ONE_MINUS_DST_ALPHA);
+    // Draw bitmap
+    EVE_VERTEX2F(vx, vy);
+
+    // Configure the mirrored vertical gradient
+    EVE_BITMAP_TRANSFORM_B(scale);
+    EVE_BITMAP_TRANSFORM_C(extent);
+
+    //--------------------------------------------------------------------------
+    // Apply the first gradient colour contribution
+    //--------------------------------------------------------------------------
+
+    // Multiply destination alpha by the gradient intensity
+    EVE_COLOR_MASK(0, 0, 0, 1);
+    EVE_BLEND_FUNC(EVE_BLEND_ZERO, EVE_BLEND_SRC_ALPHA);
+    // Draw bitmap
+    EVE_VERTEX2F(vx, vy);
+
+    // Add the common colour contribution across both halves
+    EVE_COLOR_MASK(1, 1, 1, 0);
+    EVE_BLEND_FUNC(EVE_BLEND_DST_ALPHA, EVE_BLEND_ONE);
+    // Set colour
+    EVE_COLOR_RGB(((uint8_t)(colour1 >> 16)), ((uint8_t)(colour1 >> 8)), ((uint8_t)(colour1)));
+    // Draw bitmap
+    EVE_VERTEX2F(vx, vy);
+
+    //--------------------------------------------------------------------------
+    // Reconstruct the original circular alpha mask
+    //--------------------------------------------------------------------------
+
+    // Clear destination alpha without modifying RGB or stencil
+    EVE_COLOR_MASK(0, 0, 0, 1);
+    EVE_CLEAR_COLOR_A(0);
+    EVE_CLEAR(1, 0, 0);
+    // Blend to alpha to zero
+    EVE_BLEND_FUNC(EVE_BLEND_ONE, EVE_BLEND_ZERO);
+    // Begin points
+    EVE_BEGIN(EVE_BEGIN_POINTS);
+    // Set point size 
+    EVE_POINT_SIZE(outer_point_size);
+
+    // Reconstruct the unfilled section
+    if (user_value != 0xffffu)
+    {
+        // Draw only where the stencil is valid for unfilled section
+        EVE_STENCIL_FUNC(EVE_TEST_EQUAL, 0, 1);
+        // Set alpha
+        EVE_COLOR_A(alpha_value);
+        // Draw point
+        EVE_VERTEX2F((int16_t)cx, (int16_t)cy);
+    }
+
+    // Restore full source alpha
+    EVE_COLOR_A(255);
+
+    // Reconstruct the filled section
+    if (user_value)
+    {
+        EVE_STENCIL_FUNC(EVE_TEST_EQUAL, 1, 1);
+        EVE_VERTEX2F((int16_t)cx, (int16_t)cy);
+    }
+
+    // Remove the inner circle from the alpha buffer
+    EVE_STENCIL_FUNC(EVE_TEST_ALWAYS, 0, 255);
+
+    if (inner_point_size)
+    {
+        EVE_BLEND_FUNC(EVE_BLEND_ZERO, EVE_BLEND_ONE_MINUS_SRC_ALPHA);
+        // Set point size
+        EVE_POINT_SIZE(inner_point_size);
+        // Draw point
+        EVE_VERTEX2F((int16_t)cx, (int16_t)cy);
+    }
+
+    //--------------------------------------------------------------------------
+    // Apply the complementary gradient colour contributions
+    //--------------------------------------------------------------------------
+
+    // Begin bitmaps
+    EVE_BEGIN(EVE_BEGIN_BITMAPS);
+    // Multiply destination alpha by the inverse gradient intensity
+    EVE_BLEND_FUNC(EVE_BLEND_ZERO, EVE_BLEND_ONE_MINUS_SRC_ALPHA);
+    // Draw bitmap
+    EVE_VERTEX2F(vx, vy);
+
+    // Add colour without further attenuation of the background
+    EVE_COLOR_MASK(1, 1, 1, 0);
+    // Set blend function
+    EVE_BLEND_FUNC(EVE_BLEND_DST_ALPHA, EVE_BLEND_ONE);
+
+    // Restrict subsequent bitmap draws to half the gauge
+#if IS_EVE_API(2)
+    // Set bitmap size_h
+    EVE_BITMAP_SIZE_H(half_width >> 9, diameter >> 9);
+
+#endif
+    // Set bitmap size
+    EVE_BITMAP_SIZE(EVE_FILTER_NEAREST, EVE_WRAP_BORDER, EVE_WRAP_REPEAT, half_width, diameter);
+
+    // Left-hand gradient contribution
+    EVE_COLOR_RGB(((uint8_t)(colour2 >> 16)), ((uint8_t)(colour2 >> 8)), ((uint8_t)(colour2)));
+    // Draw bitmap
+    EVE_VERTEX2F(vx, vy);
+
+    // Right-hand gradient contribution
+    EVE_COLOR_RGB(((uint8_t)(colour3 >> 16)), ((uint8_t)(colour3 >> 8)), ((uint8_t)(colour3)));
+    // Draw bitmap
+    EVE_VERTEX2F((int16_t)cx, vy);
+
+#else // EVE 3-5
+
+    // Enable RGB writes whilst preserving the alpha mask
+    EVE_COLOR_MASK(1, 1, 1, 0);
+    // Left-hand gradient
+    addGradientRectangular((int16_t)grad_x, (int16_t)grad_y, half_width, diameter, colour2, colour1, true, true, true);
+    // Right-hand gradient
+    addGradientRectangular(centre_x, (int16_t)grad_y, half_width, diameter, colour3, colour1, true, true, true);
+
+#endif
 
     //------------------------------------------------------------------------------
     // Add 0 line on bottom of circle
     //------------------------------------------------------------------------------
-    // Revert to always drawing for the subsequent items
-    EVE_STENCIL_FUNC(EVE_TEST_ALWAYS, 0, 255);
     // set the blend function back to the default
     EVE_BLEND_FUNC(EVE_BLEND_SRC_ALPHA, EVE_BLEND_ONE_MINUS_SRC_ALPHA);
     EVE_BEGIN(EVE_BEGIN_LINES);
     EVE_COLOR_RGB(255, 255, 255);
-    // draw start/finish line marker
+    // draw 0 line marker
     EVE_LINE_WIDTH(thickness);
     EVE_VERTEX2F((centre_x * pix_precision), ((centre_y + radius - thickness) * pix_precision));
     EVE_VERTEX2F((centre_x * pix_precision), ((centre_y + radius) * pix_precision));
 
-    //restore previous graphics context
-    EVE_RESTORE_CONTEXT();
+    // End drawing
+    EVE_END();
 
+    // Restore the graphics context
+    EVE_RESTORE_CONTEXT();
 }
 
 /**
  * @brief Function to draw graph lines.
  * @details This function draws a series of graph lines, along the main X and Y
- *   axis for the graph. It dynamically draws additional lines along both axes
- *   as determined by input variables.
+ *          axis for the graph. It dynamically draws additional lines along both axes
+ *          as determined by input variables.
  *
  * @param input_x x position for top left of the graph lines
  * @param input_y x position for top left of the graph lines
@@ -977,7 +1256,6 @@ void addLinePlotLinesAndLabels(int16_t input_x, int16_t input_y, uint16_t width,
     EVE_VERTEX2F((input_x * pix_precision), (input_y * pix_precision));
     EVE_VERTEX2F((input_x * pix_precision), ((input_y + height) * pix_precision));
     EVE_VERTEX2F(((input_x + width) * pix_precision), ((input_y + height) * pix_precision));
-    EVE_END();
     // draw additional x and y axis shadow lines
     // set line width
     EVE_LINE_WIDTH((line_width * 16) / 4);
@@ -1011,7 +1289,7 @@ void addLinePlotLinesAndLabels(int16_t input_x, int16_t input_y, uint16_t width,
 /**
  * @brief Function to draw a line plot.
  * @details This function draws a line plot line, with the number of data points
- *   determined by an input variable and the data values provided by an input array.
+ *          determined by an input variable and the data values provided by an input array.
  *
  * @param input_x x position for top left of the line plot
  * @param input_y y position for top left of the line plot
@@ -1023,145 +1301,212 @@ void addLinePlotLinesAndLabels(int16_t input_x, int16_t input_y, uint16_t width,
  * @param data pointer to array containing data points
  */
 void linePlot(int16_t input_x, int16_t input_y, uint16_t width, uint16_t height, uint32_t colour, uint16_t line_width, uint8_t num_points, const uint8_t* data) {
-    // declare local variables
+    // Declare local variables
     const int32_t point_spacing = (((int32_t)width * pix_precision) / (num_points - 1));
-    // used in the vertex positioning
+    // Used in the vertex positioning
     int32_t value;
 
-    // save context
+    // Save context
     EVE_SAVE_CONTEXT();
 
-    // set line colour from input
+    // Set line colour from input
     EVE_COLOR_RGB(((uint8_t)(colour >> 16)), ((uint8_t)(colour >> 8)), ((uint8_t)(colour)));
-    // set line width from input
+    // Set line width from input
     EVE_LINE_WIDTH(line_width * 16);
-    // draw main plot line
+    // Draw main plot line
     EVE_BEGIN(EVE_BEGIN_LINE_STRIP);
     for (uint16_t i = 0; i < num_points; i++) {
-        // set value variable to current data point
+        // Set value variable to current data point
         value = data[i];
-        // ensure value is within uint8_t limits
+        // Ensure value is within uint8_t limits
         value = MIN(value, 255);
         value = MAX(value, 0);
-        // normalise value so it is within the chart y range
+        // Normalise value so it is within the chart y range
         value = (((value)*height) / 255);
-        // add vertex into the line
+        // Add vertex into the line
         EVE_VERTEX2F(((input_x * pix_precision) + (i * point_spacing)), ((input_y + height - (value)) * pix_precision));
     }
-    EVE_END();
-    // draw indication points
+    // Draw indication points
     EVE_BEGIN(EVE_BEGIN_POINTS);
-    // set point size
+    // Set point size
     EVE_POINT_SIZE((line_width * 3) * 16);
     for (uint16_t i = 0; i < num_points; i++) {
-        // set value variable to current data point
+        // Set value variable to current data point
         value = data[i];
-        // ensure value is within uint8_t limits
+        // Ensure value is within uint8_t limits
         value = MIN(value, 255);
         value = MAX(value, 0);
-        // normalise value so it is within the chart y range
+        // Normalise value so it is within the chart y range
         value = (((value)*height) / 255);
         EVE_VERTEX2F(((input_x * pix_precision) + (i * point_spacing)), ((input_y + height - value) * pix_precision));
     }
+    // End drawing
     EVE_END();
 
     // restore context
     EVE_RESTORE_CONTEXT();
-
 }
 
 /**
- * @brief Function to render a vertical bar gauge widget on screen.
- * @details This function will render a vertical bar gauge using rectangles, and
- *   stencilling to draw a fill value for the bar based upon the input 'value' variable.
+ * @brief Render a vertical bar gauge widget.
+ * @details Uses the stencil buffer to distinguish between the filled
+ *          and unfilled sections of the bar. Both sections share the
+ *          same solid colour or vertical gradient, with the unfilled
+ *          section rendered at a lower opacity.
  *
- * @param input_x x value for top left of widget
- * @param input_y y value for top left of widget
- * @param width width of the bar
- * @param height height of the bar
- * @param colour_bottom input to determine the bottom colour the bar fill and shadow
- * @param colour_top input to determine the top colour bar fill (if set to 0x000000 (or 0)
- *   only colour_bottom will be utilised in the widget)
- * @param value current value for the bar (0-255)
+ * @param input_x X position of the top-left corner.
+ * @param input_y Y position of the top-left corner.
+ * @param width Width of the bar.
+ * @param height Height of the bar.
+ * @param colour_bottom Bottom gradient colour.
+ * @param colour_top Top gradient colour. If zero, only colour_bottom
+ *                   is used.
+ * @param value Current bar value (0-255).
  */
 void verticalBarGauge(int16_t input_x, int16_t input_y, uint16_t width, uint16_t height, uint32_t colour_bottom, uint32_t colour_top, uint8_t value) {
-    // ensure value is in range
-    value = MAX(value, 0);
-    value = MIN(value, 255);
+    // Ensure valid widget dimensions
+    if (!width || !height || input_x < 0 || input_y < 0)
+        return;
 
-    // normalise value to widget size, also multiply by current pixel precision
-    // so we can add this value straight into the vertex 2F call
-    const int32_t reading = ((((int32_t)value * pix_precision) * height) / 255);
+    // Alpha value for the unfilled section
+    const uint8_t alpha_value = 50;
 
-    // save graphics context
+    // Calculate vertex coordinates
+    const int32_t x0 = (int32_t)input_x * pix_precision;
+    const int32_t y0 = (int32_t)input_y * pix_precision;
+    const int32_t x1 = ((int32_t)input_x + width) * pix_precision;
+    const int32_t y1 = ((int32_t)input_y + height) * pix_precision;
+
+    // Determine whether a stencil mask is required
+    const bool partial_fill = (value != 0 && value != 255);
+
+    //--------------------------------------------------------------------------
+    // Configure graphics context
+    //--------------------------------------------------------------------------
+
+    // Save graphics context
     EVE_SAVE_CONTEXT();
 
-    // set scissor to size of widget and starting position
+    // Scissor to size of widget
     EVE_SCISSOR_SIZE(width, height);
     EVE_SCISSOR_XY(input_x, input_y);
-    // draw fill
-    //----------------------------------------
-    // draw shadow
-    EVE_COLOR_A(50);
-    // use input colour for rectangles
-    EVE_COLOR_RGB(((uint8_t)(colour_bottom >> 16)), ((uint8_t)(colour_bottom >> 8)), ((uint8_t)(colour_bottom)));
-    // begin rectangles
-    EVE_BEGIN(EVE_BEGIN_RECTS);
-    // draw initial shadow bar
-    EVE_VERTEX2F((input_x * pix_precision), (input_y * pix_precision));
-    EVE_VERTEX2F(((input_x + width) * pix_precision), ((input_y + height) * pix_precision));
-    // reset alpha
-    EVE_COLOR_A(255);
-    // stencil section to fill
-    // clear the stencil buffer so no previous values affect this operation
-    EVE_CLEAR(0, 1, 0);
-    // disable colours and alpha
-    EVE_COLOR_MASK(0, 0, 0, 0);
-    // increment the stencil
-    EVE_STENCIL_OP(EVE_STENCIL_INCR, EVE_STENCIL_INCR);
-    // these vertices draw the fill stencil (the first one moves vertically with the input value)
-    if (value != 0) {
-        EVE_VERTEX2F((input_x * pix_precision), (((input_y + height + 1) * pix_precision) - reading));
-        EVE_VERTEX2F(((input_x + width) * pix_precision), ((input_y + height) * pix_precision));
+
+    // Set line width
+    EVE_LINE_WIDTH(16);
+
+    //--------------------------------------------------------------------------
+    // Construct the stencil mask for the filled section
+    //--------------------------------------------------------------------------
+
+    if (partial_fill)
+    {
+        // Calculate the fill height in vertex units
+        const int32_t reading = ((int32_t)value * height * pix_precision) / 255;
+
+        // Clear the stencil buffer within the widget
+        EVE_CLEAR_STENCIL(0);
+        EVE_STENCIL_MASK(255);
+        EVE_CLEAR(0, 1, 0);
+
+        // Disable RGB and alpha writes
+        EVE_COLOR_MASK(0, 0, 0, 0);
+        // Set full alpha for stencilling
+        EVE_COLOR_A(255);
+
+        // Mark the filled section with stencil value 1
+        EVE_STENCIL_FUNC(EVE_TEST_ALWAYS, 1, 255);
+        EVE_STENCIL_OP(EVE_STENCIL_KEEP, EVE_STENCIL_REPLACE);
+
+        // Draw the shape representing the reading
+        EVE_BEGIN(EVE_BEGIN_RECTS);
+        EVE_VERTEX2F(x0 - pix_precision, y1 - reading + pix_precision);
+        EVE_VERTEX2F(x1 + pix_precision, y1 + pix_precision);
     }
-    // keep the stencil
+    else
+    {
+        // No stencil selection required for an empty or full gauge
+        EVE_STENCIL_FUNC(EVE_TEST_ALWAYS, 0, 255);
+    }
+
+    // Prevent further modifications to the stencil buffer
     EVE_STENCIL_OP(EVE_STENCIL_KEEP, EVE_STENCIL_KEEP);
-    // re-enable colours
+
+    // Enable RGB writes whilst preserving the alpha buffer
     EVE_COLOR_MASK(1, 1, 1, 0);
-    // draw the fill (this will colour all pixels where the stencil = 1)
-    EVE_STENCIL_FUNC(EVE_TEST_EQUAL, 1, 255);
-    // if colour_top is set to black, then just draw a rectangle with colour bottom
-    if (colour_top == 0x000000) {
-        EVE_VERTEX2F((input_x * pix_precision), (input_y * pix_precision));
-        EVE_VERTEX2F(((input_x + width) * pix_precision), ((input_y + height) * pix_precision));
-    }
-    else {
-        // else add a gradient from colour bottom to colour top
-        addRectangularGradient(input_x, input_y, width, height, colour_bottom, colour_top, false, false, true);
-    }
-    // end drawing
-    EVE_END();
 
-    // restore graphics context
+    //--------------------------------------------------------------------------
+    // Draw the unfilled section
+    //--------------------------------------------------------------------------
+
+    if (value != 255)
+    {
+        if (partial_fill)
+            EVE_STENCIL_FUNC(EVE_TEST_EQUAL, 0, 255);
+
+        EVE_COLOR_A(alpha_value);
+
+        if (!colour_top)
+        {
+            // Apply a solid colour
+            EVE_COLOR_RGB(((uint8_t)(colour_bottom >> 16)), ((uint8_t)(colour_bottom >> 8)), ((uint8_t)(colour_bottom)));
+            // Draw shape
+            EVE_BEGIN(EVE_BEGIN_RECTS);
+            EVE_VERTEX2F(x0 - pix_precision, y0 - pix_precision);
+            EVE_VERTEX2F(x1 + pix_precision, y1 + pix_precision);
+        }
+        else
+        {
+            // Apply the gradient at reduced opacity
+            addGradientRectangular(input_x, input_y,  width, height, colour_bottom, colour_top,  false, false, true);
+        }
+    }
+
+    //--------------------------------------------------------------------------
+    // Draw the filled section
+    //--------------------------------------------------------------------------
+
+    if (value)
+    {
+        if (partial_fill)
+            EVE_STENCIL_FUNC(EVE_TEST_EQUAL, 1, 255);
+
+        EVE_COLOR_A(255);
+
+        if (!colour_top)
+        {
+            // Apply a solid colour
+            EVE_COLOR_RGB(((uint8_t)(colour_bottom >> 16)), ((uint8_t)(colour_bottom >> 8)), ((uint8_t)(colour_bottom)));
+            // Draw shape
+            EVE_BEGIN(EVE_BEGIN_RECTS);
+            EVE_VERTEX2F(x0 - pix_precision, y0 - pix_precision);
+            EVE_VERTEX2F(x1 + pix_precision, y1 + pix_precision);
+        }
+        else
+        {
+            // Apply the gradient at full opacity
+            addGradientRectangular(input_x, input_y,  width, height, colour_bottom, colour_top,  false, false, true);
+        }
+    }
+
+    // Restore the graphics context
     EVE_RESTORE_CONTEXT();
-
 }
 
 /**
  * @brief Function to draw a segment of a pie or doughnut chart.
  * @details This function draws a section of a pie or doughnut chart whose fill
- *   colour is based on a preceding COLOR_RGB call, where the radius and start/end
- *   angles are input as variables to the function
+ *          colour is based on a preceding COLOR_RGB call, where the radius and start/end
+ *          angles are input as variables to the function
  *
  * @param chart_center_x x position for the center of the circle where the pie/doughnut segment would reside
  * @param chart_center_y y position for the center of the circle where the pie/doughnut segment would reside
  * @param radius radius value of the circle used to size the pie/doughnut chart segment
  * @param doughnut boolean to determine if we want to create a doughnut segment instead
- *   of a pie segment (inner doughnut radius set at 3/4th of the radius input variable)
+ *          of a pie segment (inner doughnut radius set at 3/4th of the radius input variable)
  * @param start_angle degrees clockwise from the bottom of the circle where we want the
- *   pie/doughnut segment to start (16 bit value)
+ *          pie/doughnut segment to start (16 bit value)
  * @param end_angle degrees clockwise from the bottom of the circle where we want the
- *   pie/doughnut segment to end (16 bit value)
+ *          pie/doughnut segment to end (16 bit value)
  */
 void pieOrDoughnutChartSegment(int16_t chart_center_x, int16_t chart_center_y, uint16_t radius, bool doughnut, uint16_t start_angle, uint16_t end_angle)
 {
@@ -1302,7 +1647,7 @@ void pieOrDoughnutChartSegment(int16_t chart_center_x, int16_t chart_center_y, u
 /**
  * @brief Helper function to add the uptime pie chart into the display list.
  * @details This function draws a pie chart with two segments and adds this into
- *   the display list, along with the pie chart label text.
+ *          the display list, along with the pie chart label text.
  *
  * @param uptime variable used to determine the draw size of the two pie chart segments
  */
@@ -1319,7 +1664,7 @@ void pieChart(uint8_t uptime) {
     EVE_CMD_TEXT(pie_chart_label_x, pie_chart_label_y, font_med, 0, "Uptime %");
     EVE_CMD_NUMBER(pie_chart_readout_x, pie_chart_readout_y, font_med, EVE_OPT_RIGHTX, uptime);
     // add background shape
-    addCircularGradient(pie_chart_x, pie_chart_y, ((pie_chart_radius * 11) / 10), 50, colour4, colour1, 0x000000); // 110% the size
+    addGradientCircular(pie_chart_x, pie_chart_y, ((pie_chart_radius * 11) / 10), 50, colour4, colour1, 0x000000); // 110% the size
 
     // add pie chart segments onto the screen
     if (uptime != 0 && uptime != 100) {
@@ -1350,8 +1695,8 @@ void pieChart(uint8_t uptime) {
 /**
  * @brief Function to draw a simple circular button.
  * @details This function draws a simple circular button, assigning it a TAG value
- *   based upon the input variable, and altering its rendered colour based upon its
- *   current 'pressed' state.
+ *          based upon the input variable, and altering its rendered colour based 
+ *          upon its current 'pressed' state.
  *
  * @param input_x x position for center of the button
  * @param input_y x position for center of the button
@@ -1363,7 +1708,7 @@ void pieChart(uint8_t uptime) {
  * @param tag TAG value  associated to the button
  * @param pressed pressed state boolean for the button
  */
-void circularButton(int16_t input_x, int16_t input_y, uint16_t size, uint32_t colour, uint32_t colour_pressed, uint32_t colour_text, uint8_t font_handle, const char* text, uint8_t tag, bool pressed){
+void circularButton(int16_t input_x, int16_t input_y, uint16_t size, uint32_t colour, uint32_t colour_pressed, uint32_t colour_text, uint8_t font_handle, const char* text, uint8_t tag, bool pressed) {
 
     // save context
     EVE_SAVE_CONTEXT();
@@ -1419,35 +1764,27 @@ void circularButton(int16_t input_x, int16_t input_y, uint16_t size, uint32_t co
 }
 
 /**
- *@brief Function to dynamically create a five - axis radar plot with a coloured polygon fill.
- * @details Draws a pentagonal radar plot consisting of five radial lines and concentric pentagons at
- * 20 %, 40 %, 60 %, 80 % and100 % of the specified radius.Five percentage values determine the position
- * of each vertex of the inner polygon, which is filled using the stencil buffer to create a coloured
- * shape with adjustable alpha transparency.The fill polygon is also outlined, with points drawn at
- * each vertex to emphasise its shape.
+ * @brief Draw the grid lines and vertex labels of a five-axis radar plot.
  *
- * Percentage values are limited to 0 - 100 %, where 0 represents the centre of the plot and 100 represents
- * the outer pentagon boundary.The line width is limited to a minimum of 1 pixel, and the radius is
- * automatically increased where necessary to accommodate the drawing elements.The scissor rectangle
- * is calculated from the radiusand line width, and clipped to the display boundaries.
+ * @details Draws five radial lines and concentric pentagons at 20%, 40%,
+ *          60%, 80% and 100% of the specified radius.
  *
- * @note The function clears the stencil buffer within the scissor rectangle when creating the fill polygon.
+ *          Numbered labels are positioned at 115% of the radius.
+ *          The line width is limited to a minimum of 1 pixel, and the
+ *          radius is automatically increased where necessary to
+ *          accommodate the drawing elements.
+ *
+ *          The scissor rectangle is calculated from the radius and
+ *          line width, and clipped to the display boundaries.
  *
  * @param centre_x X position of the radar plot on screen.
  * @param centre_y Y position of the radar plot on screen.
- * @param line_width Line width in pixels, also used to determine the size of the vertex points.
+ * @param line_width Line width in pixels.
  * @param radius Radius of the outer pentagon in pixels.
- * @param colour_lines RGB colour(0xRRGGBB) used for the grid lines.
- * @param colour_fill RGB colour(0xRRGGBB) used for the fill polygonand its outline.
- * @param fill_alpha Alpha transparency of the fill polygon(0 = transparent, 255 = opaque).
- * @param font_handle Font to be used on vertex lables
- * @param p1 Percentage value(0 - 100) for the first polygon vertex.
- * @param p2 Percentage value(0 - 100) for the second polygon vertex.
- * @param p3 Percentage value(0 - 100) for the third polygon vertex.
- * @param p4 Percentage value(0 - 100) for the fourth polygon vertex.
- * @param p5 Percentage value(0 - 100) for the fifth polygon vertex.
+ * @param colour_lines RGB colour (0xRRGGBB) used for the grid lines and labels.
+ * @param font_handle Font to be used on vertex labels.
  */
-void radarPlot(uint16_t centre_x, uint16_t centre_y, int16_t line_width, uint16_t radius, uint32_t colour_lines, uint32_t colour_fill, uint8_t fill_alpha, uint8_t font_handle, uint8_t p1, uint8_t p2, uint8_t p3, uint8_t p4, uint8_t p5) {
+void radarPlotGrid(uint16_t centre_x, uint16_t centre_y, int16_t line_width, uint16_t radius, uint32_t colour_lines, uint8_t font_handle) {
     // ensure line_width is at least 1
     if (line_width < 1)
         line_width = 1;
@@ -1455,7 +1792,162 @@ void radarPlot(uint16_t centre_x, uint16_t centre_y, int16_t line_width, uint16_
     if (radius < (line_width * 15))
         radius = line_width * 15;
 
-    // declare local varibles
+    // declare local variables
+    // centre vertices
+    const int32_t cx = (int32_t)centre_x * pix_precision;
+    const int32_t cy = (int32_t)centre_y * pix_precision;
+    // radius of the circle which the widget occupies
+    const int32_t r = (int32_t)radius * pix_precision;
+
+    // arrays to store grid vertices
+    int32_t grid_offset_x[6], grid_offset_y[6];
+
+    // Calculate outer grid vertices
+    for (int i = 0; i < 5; i++) {
+        const int angle = 180 + (i * 72);
+
+        grid_offset_x[i] = CIRC_X_DEG(r, angle);
+        grid_offset_y[i] = CIRC_Y_DEG(r, angle);
+    }
+
+    // Repeat first vertex to close the grid polygon
+    grid_offset_x[5] = grid_offset_x[0];
+    grid_offset_y[5] = grid_offset_y[0];
+
+    // extent used to determine scissor size
+    const int32_t extent = (int32_t)radius + (line_width * 2) + 1;
+
+    // Calculate the scissor boundaries
+    int32_t x1 = (int32_t)centre_x - extent;
+    int32_t y1 = (int32_t)centre_y - extent;
+    int32_t x2 = (int32_t)centre_x + extent + 1;
+    int32_t y2 = (int32_t)centre_y + extent + 1;
+
+    // Clamp to the display boundaries
+    if (x1 < 0) x1 = 0;
+    if (y1 < 0) y1 = 0;
+    if (x2 > EVE_DISP_WIDTH)  x2 = EVE_DISP_WIDTH;
+    if (y2 > EVE_DISP_HEIGHT) y2 = EVE_DISP_HEIGHT;
+
+    // Nothing visible if the scissor rectangle is outside the screen
+    if (x1 >= x2 || y1 >= y2)
+        return;
+
+    // Save current graphics context
+    EVE_SAVE_CONTEXT();
+
+    // set desired vertex format
+#if !IS_EVE_API(1)
+    EVE_VERTEX_FORMAT(3);
+#endif
+
+    // Set the scissor rectangle for the widget
+    EVE_SCISSOR_XY(x1, y1);
+    EVE_SCISSOR_SIZE(x2 - x1, y2 - y1);
+
+    // Draw lines from centre to each outer vertex
+    // set alpha to draw the grid lines
+    EVE_COLOR_A(170);
+    // set colour from input
+    EVE_COLOR_RGB(((uint8_t)(colour_lines >> 16)), ((uint8_t)(colour_lines >> 8)), ((uint8_t)(colour_lines)));
+    // use 1/4 of the input line_width
+    EVE_LINE_WIDTH(line_width * 4);
+    // draw lines
+    EVE_BEGIN(EVE_BEGIN_LINES);
+    // add vertices
+    for (int i = 0; i < 5; i++) {
+        EVE_VERTEX2F(cx, cy);
+        EVE_VERTEX2F(cx - grid_offset_x[i], cy + grid_offset_y[i]);
+    }
+
+    // Draw grid boundaries at 20%, 40%, 60%, 80%, 100%
+    // use 1/2 of the input line_width
+    EVE_LINE_WIDTH(line_width * 8);
+    // loop through for the percentage lines
+    for (int j = 1; j <= 5; j++) {
+        // draw a line strip
+        EVE_BEGIN(EVE_BEGIN_LINE_STRIP);
+        // add vertices
+        for (int i = 0; i < 6; i++) {
+            EVE_VERTEX2F(cx - (grid_offset_x[i] * j) / 5, cy + (grid_offset_y[i] * j) / 5);
+        }
+    }
+
+    // end drawing
+    EVE_END();
+
+    // add vertex labels
+    // reset scissor
+    EVE_SCISSOR_XY(0, 0);
+#if IS_EVE_API(1) // max values for command are different for FT80x
+    EVE_SCISSOR_SIZE(512, 512);
+#else
+    EVE_SCISSOR_SIZE(2048, 2048);
+#endif
+
+    // set colour from lines input
+    EVE_COLOR_RGB(((uint8_t)(colour_lines >> 16)), ((uint8_t)(colour_lines >> 8)), ((uint8_t)(colour_lines)));
+    // set full alpha
+    EVE_COLOR_A(255);
+    // add labels
+    for (uint8_t i = 0; i < 5; i++) {
+        // Calculate label positions at 115% of the radius
+        const int32_t label_x = cx - (grid_offset_x[i] * 23) / 20;
+        const int32_t label_y = cy + (grid_offset_y[i] * 23) / 20;
+
+        // Convert from vertex units to pixel coordinates
+        EVE_CMD_NUMBER((label_x / pix_precision), (label_y / pix_precision), font_handle, EVE_OPT_CENTER, (i + 1));
+    }
+
+    // restore graphics context
+    EVE_RESTORE_CONTEXT();
+}
+
+/**
+ * @brief Draw the coloured polygon fill of a five-axis radar plot.
+ *
+ * @details Five percentage values determine the position of each vertex
+ *          of the polygon, which is filled using the stencil buffer
+ *          with adjustable alpha transparency.
+ *
+ *          The fill polygon is outlined, with points drawn at each
+ *          vertex to emphasise its shape.
+ *
+ *          Percentage values are limited to 0 - 100%, where 0 represents
+ *          the centre of the plot and 100 represents the outer pentagon
+ *          boundary.
+ *
+ *          The line width is limited to a minimum of 1 pixel, and the
+ *          radius is automatically increased where necessary to
+ *          accommodate the drawing elements.
+ *
+ *          The scissor rectangle is calculated from the radius and
+ *          line width, and clipped to the display boundaries.
+ *
+ * @note The centre coordinates, radius and line width should match
+ *       those supplied to radarPlotGrid().
+ *
+ * @param centre_x X position of the radar plot on screen.
+ * @param centre_y Y position of the radar plot on screen.
+ * @param line_width Line width in pixels, also used to determine the size of the vertex points.
+ * @param radius Radius of the outer pentagon in pixels.
+ * @param colour_fill RGB colour (0xRRGGBB) used for the fill polygon and its outline.
+ * @param fill_alpha Alpha transparency of the fill polygon (0 = transparent, 255 = opaque).
+ * @param p1 Percentage value (0 - 100) for the first polygon vertex.
+ * @param p2 Percentage value (0 - 100) for the second polygon vertex.
+ * @param p3 Percentage value (0 - 100) for the third polygon vertex.
+ * @param p4 Percentage value (0 - 100) for the fourth polygon vertex.
+ * @param p5 Percentage value (0 - 100) for the fifth polygon vertex.
+ */
+void radarPlotFill(uint16_t centre_x, uint16_t centre_y, int16_t line_width, uint16_t radius, uint32_t colour_fill, uint8_t fill_alpha, uint8_t p1, uint8_t p2, uint8_t p3, uint8_t p4, uint8_t p5) {
+    // ensure line_width is at least 1
+    if (line_width < 1)
+        line_width = 1;
+    // ensure radius is large enough to include all of the lines
+    if (radius < (line_width * 15))
+        radius = line_width * 15;
+
+    // declare local variables
 
     // array for input values
     const uint8_t values[5] = { p1, p2, p3, p4, p5 };
@@ -1466,25 +1958,19 @@ void radarPlot(uint16_t centre_x, uint16_t centre_y, int16_t line_width, uint16_
     // radius of the circle which the widget occupies
     const int32_t r = (int32_t)radius * pix_precision;
 
-    // arrays to store grid and fille shape verticies
-    int32_t grid_offset_x[6], grid_offset_y[6];
+    // arrays to store fill shape vertices
     int32_t fill_vertex_x[6], fill_vertex_y[6];
 
-    // Calculate outer grid and fill polygon vertices
+    // Calculate fill polygon vertices
     for (int i = 0; i < 5; i++) {
         const int angle = 180 + (i * 72);
         const uint8_t percent = values[i] > 100 ? 100 : values[i];
 
-        grid_offset_x[i] = CIRC_X_DEG(r, angle);
-        grid_offset_y[i] = CIRC_Y_DEG(r, angle);
-
-        fill_vertex_x[i] = cx - (grid_offset_x[i] * percent) / 100;
-        fill_vertex_y[i] = cy + (grid_offset_y[i] * percent) / 100;
+        fill_vertex_x[i] = cx - (CIRC_X_DEG(r, angle) * percent) / 100;
+        fill_vertex_y[i] = cy + (CIRC_Y_DEG(r, angle) * percent) / 100;
     }
 
-    // Repeat first vertex to close the grid and fill polygons
-    grid_offset_x[5] = grid_offset_x[0];
-    grid_offset_y[5] = grid_offset_y[0];
+    // Repeat first vertex to close the fill polygon
     fill_vertex_x[5] = fill_vertex_x[0];
     fill_vertex_y[5] = fill_vertex_y[0];
 
@@ -1510,7 +1996,7 @@ void radarPlot(uint16_t centre_x, uint16_t centre_y, int16_t line_width, uint16_
     // Save current graphics context
     EVE_SAVE_CONTEXT();
 
-    // set desried vertex format
+    // set desired vertex format
 #if !IS_EVE_API(1)
     EVE_VERTEX_FORMAT(3);
 #endif
@@ -1519,39 +2005,14 @@ void radarPlot(uint16_t centre_x, uint16_t centre_y, int16_t line_width, uint16_
     EVE_SCISSOR_XY(x1, y1);
     EVE_SCISSOR_SIZE(x2 - x1, y2 - y1);
 
-    // Draw lines from centre to each outer vertex
-    // set alpha to draw the grid lines
-    EVE_COLOR_A(170);
-    // set colour from input
-    EVE_COLOR_RGB(((uint8_t)(colour_lines >> 16)), ((uint8_t)(colour_lines >> 8)), ((uint8_t)(colour_lines)));
-    // use 1/4 of the input line_width
-    EVE_LINE_WIDTH(line_width * 4);
-    // draw lines
-    EVE_BEGIN(EVE_BEGIN_LINES);
-    // add verticies
-    for (int i = 0; i < 5; i++) {
-        EVE_VERTEX2F(cx, cy);
-        EVE_VERTEX2F(cx - grid_offset_x[i], cy + grid_offset_y[i]);
-    }
-
-    // Draw grid boundaries at 20%, 40%, 60%, 80%, 100%
-    // use 1/2 of the input line_width
-    EVE_LINE_WIDTH(line_width * 8);
-    // loop through for the percentage lines
-    for (int j = 1; j <= 5; j++) {
-        // draw a line strip
-        EVE_BEGIN(EVE_BEGIN_LINE_STRIP);
-        // add verticies
-        for (int i = 0; i < 6; i++) {
-            EVE_VERTEX2F(cx - (grid_offset_x[i] * j) / 5, cy + (grid_offset_y[i] * j) / 5);
-        }
-    }
-
     // Create fill polygon using a stencil
     // mask off colour and alpha channels
     EVE_COLOR_MASK(0, 0, 0, 0);
+    // set full alpha
+    EVE_COLOR_A(255);
     // clear the stencil buffer
     EVE_CLEAR_STENCIL(0);
+    EVE_STENCIL_MASK(255);
     EVE_CLEAR(0, 1, 0);
 
     // use keep/invert stencil function so only the areas we want have the correct stencil value
@@ -1560,13 +2021,13 @@ void radarPlot(uint16_t centre_x, uint16_t centre_y, int16_t line_width, uint16_
     EVE_STENCIL_FUNC(EVE_TEST_ALWAYS, 255, 255);
     // use a bottom edge strip to create the shape
     EVE_BEGIN(EVE_BEGIN_EDGE_STRIP_B);
-    // add verticies for the fill polygon
+    // add vertices for the fill polygon
     for (int i = 0; i < 6; i++) {
         EVE_VERTEX2F(fill_vertex_x[i], fill_vertex_y[i]);
     }
 
     // Fill this polygon using the stencil we just created
-    // stop incrementing the stencil buffer
+    // prevent further modifications to the stencil buffer
     EVE_STENCIL_OP(EVE_STENCIL_KEEP, EVE_STENCIL_KEEP);
     // draw where the buffer = 255
     EVE_STENCIL_FUNC(EVE_TEST_EQUAL, 255, 255);
@@ -1583,16 +2044,16 @@ void radarPlot(uint16_t centre_x, uint16_t centre_y, int16_t line_width, uint16_
     // place in the centre of the widget
     EVE_VERTEX2F(cx, cy);
 
-    // Draw polygon outline 
-    // set the stencil fucntion to always draw
+    // Draw polygon outline
+    // set the stencil function to always draw
     EVE_STENCIL_FUNC(EVE_TEST_ALWAYS, 255, 255);
     // set full alpha
     EVE_COLOR_A(255);
     // set these lines to the input line_width
     EVE_LINE_WIDTH(line_width * 16);
-    // draw a linbe strip
+    // draw a line strip
     EVE_BEGIN(EVE_BEGIN_LINE_STRIP);
-    // add verticies
+    // add vertices
     for (int i = 0; i < 6; i++) {
         EVE_VERTEX2F(fill_vertex_x[i], fill_vertex_y[i]);
     }
@@ -1600,9 +2061,9 @@ void radarPlot(uint16_t centre_x, uint16_t centre_y, int16_t line_width, uint16_
     // add points to emphasise the corners of the fill polygon
     // Draw points at the five polygon vertices
     EVE_BEGIN(EVE_BEGIN_POINTS);
-    // set point size to input line_width * 2 
+    // set point size to input line_width * 2
     EVE_POINT_SIZE((line_width * 2) * 16);
-    // add verticies
+    // add vertices
     for (int i = 0; i < 5; i++) {
         EVE_VERTEX2F(fill_vertex_x[i], fill_vertex_y[i]);
     }
@@ -1610,31 +2071,8 @@ void radarPlot(uint16_t centre_x, uint16_t centre_y, int16_t line_width, uint16_
     // end drawing
     EVE_END();
 
-    // add vertex lables
-    // reset scissor
-    EVE_SCISSOR_XY(0, 0);
-#if IS_EVE_API(1) // max values for command are different for FT80x
-    EVE_SCISSOR_SIZE(512, 512);
-#else
-    EVE_SCISSOR_SIZE(2048, 2048);
-#endif    
-    // set colour from lines input
-    EVE_COLOR_RGB(((uint8_t)(colour_lines >> 16)), ((uint8_t)(colour_lines >> 8)), ((uint8_t)(colour_lines)));
-    // set full alpha
-    EVE_COLOR_A(255);
-    // add labels
-    for (uint8_t i = 0; i < 5; i++) {
-        // Calculate label positions at 115% of the radius
-        const int32_t label_x = cx - (grid_offset_x[i] * 23) / 20;
-        const int32_t label_y = cy + (grid_offset_y[i] * 23) / 20;
-
-        // Convert from vertex units to pixel coordinates
-        EVE_CMD_NUMBER((label_x / pix_precision), (label_y / pix_precision), font_handle, EVE_OPT_CENTER, (i + 1));
-    }
-
     // restore graphics context
     EVE_RESTORE_CONTEXT();
-
 }
 
 // #################################################################################
@@ -1655,7 +2093,7 @@ void addBackgroundBoxes(uint8_t alpha, uint32_t colour) {
     // background boxes
     EVE_BEGIN(EVE_BEGIN_RECTS);
     // set line width
-    EVE_LINE_WIDTH(1 * 16);
+    EVE_LINE_WIDTH(2 * 16);
     // set alpha and colour for boxes from input
     EVE_COLOR_A(alpha);
     // set colour from input colour
@@ -1746,10 +2184,10 @@ void addRadarPlotReadoutLines(void) {
 /**
  * @brief Helper function to add the settings menu button onto the screen.
  * @details This function adds an invisible tagged edge strip onto the screen to
- *   act as the menu button. To indicate where the button is, a line coloured the
- *   same as the screen background colour is drawn to dissect the pie chart
- *   background box, creating the illusion of a separate triangular shape
- *   in the top right corner of this box.
+ *          act as the menu button. To indicate where the button is, a line coloured the
+ *          same as the screen background colour is drawn to dissect the pie chart
+ *          background box, creating the illusion of a separate triangular shape
+ *          in the top right corner of this box.
  *
  * @param colour input colour for the button
  */
@@ -1805,7 +2243,7 @@ void addSettingsButton(uint32_t colour) {
 /**
  * @brief Helper function to add the settings option menu into the display list.
  * @details This function draws a simple two-button menu bar, constructed using
- *   the LINES primitive. Each button is tagged with an individual value.
+ *          the LINES primitive. Each button is tagged with an individual value.
  *
  * @param input_x x position for the start of the menu bar line
  * @param input_y y position for the start of the menu bar line
@@ -1898,7 +2336,7 @@ void settingsOptionMenu(int16_t input_x, int16_t input_y, uint16_t length, uint1
 /**
  * @brief Helper function to add the LCD backlight control menu into the display list.
  * @details This function renders an arc gauge widget onto the screen which can
- *   be used to alter the backlight strength value of the display.
+ *          be used to alter the backlight strength value of the display.
  */
 void LCDBacklightPage(void) {
 
@@ -1945,7 +2383,7 @@ void LCDBacklightPage(void) {
 /**
  * @brief Helper function to add the mode control menu into the display list.
  * @details This function renders the mode control sub-menu using the RECTS
- *   primitive for the readout, and custom circle buttons for the controls.
+ *          primitive for the readout, and custom circle buttons for the controls.
  */
 void modePage(void) {
 
@@ -2025,7 +2463,7 @@ void generateStaticScreenComponents(void) {
     // add gradient behind the graph
     // set alpha for gradient
     EVE_COLOR_A(50);
-    addRectangularGradient(line_plot_x, line_plot_y, line_plot_width, line_plot_height, colour4, colourBG, false, true, true);
+    addGradientRectangular(line_plot_x, line_plot_y, line_plot_width, line_plot_height, colour4, colourBG, false, true, true);
     // reset alpha
     EVE_COLOR_A(255);
     // add graph lines and labels
@@ -2050,7 +2488,7 @@ void generateStaticScreenComponents(void) {
 
     // add cutout and labels for radar plot
     //------------------------------------------------------------------------------
-    addCircularGradient(radar_plot_x, radar_plot_y, ((radar_plot_radius * 13) / 10), 50, colour4, colourBG, 0xFFFFFF); // 130% the size
+    addGradientCircular(radar_plot_x, radar_plot_y, ((radar_plot_radius * 13) / 10), 50, colour4, colourBG, 0xFFFFFF); // 130% the size
     // add main label
     EVE_CMD_TEXT(radar_plot_label_x, radar_plot_label_y, font_med, EVE_OPT_RIGHTX, "AQS");
     // add labels for readouts
@@ -2061,6 +2499,8 @@ void generateStaticScreenComponents(void) {
     EVE_CMD_TEXT(radar_plot_num_label_x, radar_plot_num5_y, font_med, 0, "A5:");
     // add readout lines
     addRadarPlotReadoutLines();
+    // add radar plot grid
+    radarPlotGrid(radar_plot_x, radar_plot_y, radar_plot_line_thickness, radar_plot_radius, 0xFFFFFF, font_small);
 
     // send list to the co-processor but don't display it
     EVE_LIB_EndCoProList();
@@ -2141,7 +2581,7 @@ void renderScreenUpdate(void) {
     // add our circular gauge onto the screen
     //------------------------------------------------------------------------------
     // add circle gauge
-    circleGaugeShadow(circle_gauge_x, circle_gauge_y, circle_gauge_radius, circle_gauge_thickness, ((circle_value * 65535UL) / 360)); // normalise number to a 16-bit number
+    circleGaugeShadow(circle_gauge_x, circle_gauge_y, circle_gauge_radius, circle_gauge_thickness, colour1, colour2, colour3, ((circle_value * 65535UL) / 360)); // normalise number to a 16-bit number
     // add readout numbers for gauge
 #if IS_EVE_API(5) // if we are BT82x
     // we want to use a monospaced font for the final uses of font_large handle here
@@ -2155,7 +2595,7 @@ void renderScreenUpdate(void) {
     // add radar plot onto the screen
     //------------------------------------------------------------------------------
     // add radar plot
-    radarPlot(radar_plot_x, radar_plot_y, radar_plot_line_thickness, radar_plot_radius, 0xFFFFFF, colour4, 170, font_small, radar_value[0], radar_value[1], radar_value[2], radar_value[3], radar_value[4]);
+    radarPlotFill(radar_plot_x, radar_plot_y, radar_plot_line_thickness, radar_plot_radius, colour4, 170, radar_value[0], radar_value[1], radar_value[2], radar_value[3], radar_value[4]);
     // add readout numbers for radar plot
     EVE_CMD_NUMBER(radar_plot_num_x, radar_plot_num1_y, font_med, EVE_OPT_RIGHTX, radar_value[0]);
     EVE_CMD_NUMBER(radar_plot_num_x, radar_plot_num2_y, font_med, EVE_OPT_RIGHTX, radar_value[1]);
@@ -2211,9 +2651,9 @@ void renderScreenUpdate(void) {
 /**
  * @brief Set on-screen content sizing & positioning, and font handle variables.
  * @details This function will use the screen width and height to initialise
- *   the global variables for the application, such as positioning & sizing
- *   variables for on-screen items, and in-built ROM font handles to be used.
- *   The axis labels to be used on the line plot axes are set at declaration.
+ *          the global variables for the application, such as positioning & sizing
+ *          variables for on-screen items, and in-built ROM font handles to be used.
+ *          The axis labels to be used on the line plot axes are set at declaration.
  */
 void initialiseGlobals(void) {
 
@@ -2731,12 +3171,12 @@ void demoDataUpdates(void) {
     // logic to move the pie chart reading
     //------------------------------------------------------------------------------
     // only do this if the settings menu isn't being rendered and the count % 75 == 0
-    if (!settings && count % 75 == 0) {
+    if (!settings && count % 50== 0) {
 
         // Reverse direction at limits
-        if (pie_dir == 0x00 && pie_value == 93)
+        if (pie_dir == 0x00 && pie_value == 91)
             pie_dir = 0xFF;
-        else if (pie_dir != 0x00 && pie_value == 96)
+        else if (pie_dir != 0x00 && pie_value == 98)
             pie_dir = 0x00;
         else
             pie_value += pie_dir ? 1 : -1;
@@ -2753,10 +3193,10 @@ void demoDataUpdates(void) {
 /**
  * @brief Function to send display lists to EVE within a while(1) 'main' loop.
  * @details This function constructs a display list to render screens to EVE
- *   within a while (1) loop, calling functions to add widgets onto the screen.
- *   It also contains the data arrays and variables used to update readouts and
- *   widgets on the screen. Finally it will perform some logic to loop through
- *   applicable data arrays or change variables.
+ *          within a while (1) loop, calling functions to add widgets onto the
+ *          screen. It also contains the data arrays and variables used to update
+ *          readouts and widgets on the screen. Finally it will perform some logic 
+ *          to loop through applicable data arrays or change variables.
  */
 void eve_display(void)
 {
@@ -2814,8 +3254,8 @@ void eve_display(void)
 /**
  * @brief Function to start the EVE application, called from main.c.
  * @details This function will call separate functions to initialize EVE,
- *   calibrate touch for the screen, and enable sound. Finally it will call
- *   eve_display() to run the main display loop and update the screen.
+ *          calibrate touch for the screen, and enable sound. Finally it will
+ *          call eve_display() to run the main display loop and update the screen.
  */
 void eve_example(void)
 {
