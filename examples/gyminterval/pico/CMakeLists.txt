@@ -6,12 +6,6 @@ set(CMAKE_C_STANDARD 11)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
-if (NOT EXISTS ${VSCODE_CWD})
-        if (NOT DEFINED ENV{PICO_SDK_PATH})
-                message(FATAL_ERROR "PICO_SDK_PATH environment variable is not set")
-        endif()
-endif()
-
 # Initialise pico_sdk from installed location
 # (note this can come from environment, CMake cache etc)
 
@@ -30,23 +24,29 @@ if (EXISTS ${picoVscode})
 endif()
 # ====================================================================================
 
+# Allow the SDK path to be supplied as an environment variable
+if(NOT PICO_SDK_PATH AND DEFINED ENV{PICO_SDK_PATH})
+    set(PICO_SDK_PATH "$ENV{PICO_SDK_PATH}")
+endif()
+
+# Validate the SDK path
+if(NOT EXISTS "${PICO_SDK_PATH}/external/pico_sdk_import.cmake")
+    message(FATAL_ERROR "Invalid PICO_SDK_PATH: ${PICO_SDK_PATH}")
+endif()
+
 # Set the board type for the Raspberry Pi Pico SDK:
 # - use "pico" or "pico2" depending on the board
 set(PICO_BOARD pico CACHE STRING "Board type")
 
 # Pull in Raspberry Pi Pico SDK (must be before project)
-if (EXISTS ${VSCODE_CWD})
-        include(pico_sdk_import.cmake)
-else ()
-        include($ENV{PICO_SDK_PATH}/external/pico_sdk_import.cmake)
-endif ()
-
-# Initialise the Raspberry Pi Pico SDK
-pico_sdk_init()
+include("${PICO_SDK_PATH}/external/pico_sdk_import.cmake")
 
 include(../../examples.cmake)
 
-project(${EXAMPLE_PROJECT_NAME} C CXX)
+project(${EXAMPLE_PROJECT_NAME} C CXX ASM)
+
+# Initialise the Raspberry Pi Pico SDK
+pico_sdk_init()
 
 # Include the common CMake recipie for this example:
 include(../common.cmake)
