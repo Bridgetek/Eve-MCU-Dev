@@ -278,10 +278,10 @@ uint16_t EVE_LIB_GetDlProfile(void);
 /**
  * @brief Test interrupt input line
  * @details This function will check the interrupt input INT# from
- *      the EVE device.
- *      This function can be called at any time.
- * @returns zero if there is no interrupt; >0 if the EVE device is
- *      asserting an interrupt; or -1 if the MCU or Platform does not support reading the interrupt line.
+ *      the EVE device. This function can be called at any time.
+ * @returns 0 when INT# is asserted (logic low),
+ *          >0 when INT# is deasserted (logic high),
+ *          or -1 if the MCU or Platform does not support reading the interrupt line.
  */
 int EVE_LIB_Int(void);
 

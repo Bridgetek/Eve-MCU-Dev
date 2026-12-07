@@ -114,7 +114,7 @@ The pin connections for STM32F0 Discovery module is as follows for the 2x8 and 1
 | P2 1 | 5V | 10 | 7 | 5V | Purple 🟪 |
 | P2 2 | GND | 11/12 | 9/10 | GND | Black ⬛ |
 
-- (1) The INT# line is not required for operation unless `EVE_COPRO_METHOD` macro is set with `EVE_COPRO_INT` in the configuration for EVE-MCU-Dev.
+- (1) The INT# line is not required for operation unless `EVE_COPRO_METHOD` macro is set with `EVE_COPRO_INT` in the configuration for EVE-MCU-Dev, or the application requires access to the INT# signal.
 
 Ensure that the power supply from the STM32F0 Discovery module is capable of also powering the EVE board. If using third-party modules which may consume more current, a separate power connection to the EVE module could be used, with the grounds of the STM32F0 Discovery and EVE modules common to both power sources.
 
@@ -185,7 +185,7 @@ If that board is not available then jumper wires can be used. Please reference t
 | P2 2 | 5V | 10 | 7 | 5V | Purple 🟪 |
 | P2 1 | GND | 11/12 | 9/10 | GND | Black ⬛ |
 
-- (1) The INT# line is not required for operation unless `EVE_COPRO_METHOD` macro is set with `EVE_COPRO_INT` in the configuration for EVE-MCU-Dev. The INT# pin has not been tested on this module.
+- (1) The INT# line is not required for operation unless `EVE_COPRO_METHOD` macro is set with `EVE_COPRO_INT` in the configuration for EVE-MCU-Dev, or the application requires access to the INT# signal. **Note:** The INT# pin has not been tested on this module.
 
 Ensure that the power supply from the MiniSTM32H7xx module is capable of also powering the EVE board. If using third-party modules which may consume more current, a separate power connection to the EVE module could be used, with the grounds of the MiniSTM32H7xx and EVE modules common to both power sources.
 

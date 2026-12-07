@@ -357,7 +357,7 @@ A combined read and write function is allowed to be used as the implementation o
 | --- | --- | --- | --- |
 | Lifecycle | `int MCU_Init(void)`, `int MCU_Setup(void)`, `int MCU_Deinit(void)` | `int Platform_Init(void)`, `int Platform_Setup(void)`, `int Platform_Deinit(void)` | Configure, adjust and release the host interface. Return `0` on success and `-1` on failure. |
 | Control pins | `MCU_CSlow()`, `MCU_CShigh()`, `MCU_PDlow()`, `MCU_PDhigh()` | `Platform_CSlow()`, `Platform_CShigh()`, `Platform_PDlow()`, `Platform_PDhigh()` | Control CS# independently of the SPI peripheral and PD#. Apply the named physical levels. |
-| Interrupt input | `int MCU_Int(void)` | `int Platform_Int(void)` | Return `0` for EVE INT# pin assertion (logic low) and non-zero for deassertion (logic high). |
+| Interrupt input | `int MCU_Int(void)` | Return `0` for INT# assertion (logic low), a positive value for deassertion (logic high), or `-1` if reading the interrupt line is unsupported. |
 | Block transfers | `MCU_SPIWrite(const uint8_t *, uint32_t)`, `MCU_SPIRead(uint8_t *, uint32_t)` | `Platform_SPIWrite(const uint8_t *, uint32_t)`, `Platform_SPIRead(uint8_t *, uint32_t)` | Transfer the requested bytes without changing CS# or adding protocol framing. |
 | Scalar transfers | `MCU_SPIWrite8()`, `MCU_SPIWrite16()`, `MCU_SPIWrite24()`, `MCU_SPIWrite32()`, `MCU_SPIRead8()`, `MCU_SPIRead16()`, `MCU_SPIRead32()` | `Platform_SPIWrite8()`, `Platform_SPIWrite16()`, `Platform_SPIWrite24()`, `Platform_SPIWrite32()`, `Platform_SPIRead8()`, `Platform_SPIRead16()`, `Platform_SPIRead32()` | Supply the fixed-size SPI transfer operations used by the HAL. |
 | Timing | `MCU_Delay_20ms()`, `MCU_Delay_500ms()`, `uint32_t MCU_Time_ms(void)` | `Platform_Delay_20ms()`, `Platform_Delay_500ms()`, `uint32_t Platform_Time_ms(void)` | Supply minimum delays fuctions and an advancing millisecond count. |
@@ -677,12 +677,11 @@ The [STM32 CUBE implementation][stm32-common-c] illustrates where timing functio
 
 ### EVE Interrupt input
 
-`MCU_Int()`/`Platform_Int()` should return the physical level of the GPIO input connected to EVE INT#. 
-Return `0` when INT# is asserted (logic low) and a non-zero value when it is deasserted (logic high). 
-The function should only sample the input pin; it should not change CS#, perform SPI transfers, 
-clear EVE interrupt flags, or wait for INT# to become active.
+`MCU_Int()`/`Platform_Int()` should return the physical level of the MCU input connected to EVE INT#. Return `0` when INT# is asserted (logic low), a positive value when it is deasserted (logic high), or `-1` if reading the interrupt line is unsupported.
 
-> **Note:** The INT# pin implementation is optional and is only required when `EVE_COPRO_METHOD` is set to `EVE_COPRO_INT` in `EVE_config.h`.
+The function should only sample the input pin; it should not change CS#, perform SPI transfers, clear EVE interrupt flags, or wait for INT# to become active.
+
+**Note:** The INT# pin implementation is optional unless `EVE_COPRO_METHOD` is set to `EVE_COPRO_INT`, or the application requires access to the INT# signal.
 
 **References:** [MCU input contract][mcu-h], [Platform input contract][platform-h], [pico SDK GPIO input example][pico-sdk-c].
 
@@ -1497,7 +1496,8 @@ For a supported input, use the following return values:
 | INT# pin level | Interrupt state | `MCU_Int()`/`Platform_Int()` return value |
 | --- | --- | --- |
 | Low | Asserted | `0` |
-| High | Deasserted | Non-zero, normally `1` |
+| High | Deasserted | Positive, normally `1` |
+| Not supported | Unknown | `-1` |
 
 This contract is documented in [`MCU.h`][mcu-h]/[`Platform.h`][platform-h] and [`HAL.h`][hal-h]. 
 `HAL_WaitCmdFifoEmpty()` waits while `MCU_Int()`/`Platform_Int()` is non-zero, then checks the interrupt flags for `EVE_INT_CMDEMPTY`.
@@ -1518,8 +1518,7 @@ int MCU_Int(void)
 `gpio_read()` is an illustrative placeholder for the GPIO input function provided by the target MCU SDK. 
 Replace it with the appropriate platform-specific operation while preserving the physical INT# level expected by `MCU_Int()`.
 
-Do not invert a raw GPIO reading. If the SDK instead reports a logical "interrupt asserted" state, convert 
-that result so that `MCU_Int()`/`Platform_Int()` still returns `0` when INT# is low and a non-zero value when it is high.
+Do not invert a raw GPIO reading. If the SDK instead reports a logical "interrupt asserted" state, convert that result so that `MCU_Int()`/`Platform_Int()` returns `0` when INT# is asserted and a positive value when it is deasserted.
 
 If the port does not provide a usable INT# input, return the documented unsupported value and prevent 
 the interrupt-based co-processor method from being selected:
@@ -1637,7 +1636,7 @@ The checks below are diagnostic suggestions; several different faults can produc
 | Touch calibration appears to hang | Verify that valid touch coordinates are being reported, that the touch controller is correctly configured and that the display orientation matches the calibration configuration. Confirm basic display operation before debugging touch-dependent behaviour. |
 | Counter in the simple example does not change | The example increments the counter only when the expected touch tag is detected. Confirm that touch input and tag reporting work before treating a static counter as an SPI transport failure. |
 | Single SPI works but Quad SPI fails | Check IO0-IO3 wiring and direction, `MCU_SetSPIMode()` behaviour and the point at which the interface width changes. Confirm that the MCU and EVE use the same interface mode and that changing width does not alter the required CS# transaction boundaries. |
-| Polling works but INT# completion hangs  | Check INT# wiring, GPIO direction and the selected `EVE_COPRO_METHOD`. Verify that `MCU_Int()` returns `0` for asserted/low and non-zero for deasserted/high, and ensure that an unsupported-input implementation is not being used with `EVE_COPRO_INT`. |
+| Polling works but INT# completion hangs | Check INT# wiring, GPIO direction and the selected `EVE_COPRO_METHOD`. Verify that `MCU_Int()` returns `0` for asserted/low and a positive value for deasserted/high. Ensure that an unsupported-input implementation returning `-1` is not being used with `EVE_COPRO_INT`. |
 | LCD panel initialisation fails while normal EVE SPI works | Check that the GPIO, timing and SPI resources required by `lcd_driver_init()` are available before `MCU_Init()`/`Platform_Init()`. If the panel and EVE share an SPI peripheral, verify that they use independent chip-select signals and that the EVE SPI configuration is restored before EVE communication begins. |
 | BT82x build lacks transport parameters, or reads fail after changing SPI speed | Define suitable `EVE_SPI_MAX_TRANSFER` and `EVE_SPI_TIMEOUT` values for the new platform. Validate them against the actual SPI frequency and interface width, and keep them distinct from the general `EVE_HAL_CHUNK_SIZE` setting. |
 | DMA or RTOS operation introduces intermittent corruption | Check transfer completion, cache maintenance, buffer alignment and lifetime. Ensure that synchronisation protects the complete EVE transaction, from CS# assertion through CS# deassertion, rather than only individual `MCU_SPIRead()` or `MCU_SPIWrite()` calls. |

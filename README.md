@@ -1559,13 +1559,23 @@ The API provides a method for accessing the register and preserving any tested f
 
 For example, if a key press was detected and the bit set in the register during the period the application was waiting for a command buffer empty event the API can be queried with `EVE_LIB_GetInterrupt(EVE_INT_CMD_EMPTY)`. The `EVE_INT_TOUCH` bit would be unaffected and the application could later independently test the command for that event.
 
-Enabling the macro will add one 8-bit storage variable to the compiled project.
+Interrupt flag management is enabled when the `EVE_MANAGE_INTERRUPTS` macro is defined, usually by setting `EVE_COPRO_METHOD` to `EVE_COPRO_INT`. Enabling interrupt flag management will add one 8-bit storage variable to the compiled project.
+
+When interrupt flag management is enabled, all application access to `REG_INT_FLAGS` should be performed through `EVE_LIB_GetInterrupt()`.
 
 ### Accessing the INT# line
 
-The optional INT# line is provided for the EVE device to signal to the host MCU that an event has occurred.
+The optional active-low INT# signal allows the EVE device to signal to the host MCU that an interrupt event has occurred.
 
-This status can be accessed from the EVE API with the [`EVE_LIB_Int`](API.md#eve_lib_int) function. A value greater than zero indicates that the INT# line is asserted. On MCUs and Platforms that do not support reading the INT# line the return value will be -1.
+The state of the INT# signal can be obtained using [`EVE_LIB_Int`](API.md#eve_lib_int), which returns:
+
+- `0` when INT# is asserted (logic low).
+- A positive value when INT# is deasserted (logic high).
+- `-1` if reading the INT# line is unsupported by the MCU or platform.
+
+The INT# signal can be utilised for interrupt-based co-processor completion or application-specific interrupt handling.
+
+Interrupt flag management can be enabled independently of the selected co-processor method and does not require a physical INT# connection.
 
 ## API Reference
 

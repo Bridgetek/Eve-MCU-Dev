@@ -196,7 +196,7 @@ void MCU_PDhigh(void)
 // ------------------------ interrupt input ------------------------------------
 int MCU_Int(void)
 {
-    return (int)LATCbits.LATC2;         // INT# line
+    return (int)PORTCbits.RC2;  // INT# line
 }
 
 // --------------------- SPI Send and Receive ----------------------------------

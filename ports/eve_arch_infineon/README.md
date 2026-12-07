@@ -49,7 +49,7 @@ The pin connections for CY8CPROTO-062S2-43439 module is as follows for the 2x8 a
 | N/A | VUSB | 10 | 7 | 5V | Purple 🟪 |
 | N/A | GND | 11/12 | 9/10 | GND | Black ⬛ |
 
-- (1) The INT# line is not required for operation unless `EVE_COPRO_METHOD` macro is set with `EVE_COPRO_INT` in the configuration for EVE-MCU-Dev.
+- (1) The INT# line is not required for operation unless `EVE_COPRO_METHOD` macro is set with `EVE_COPRO_INT` in the configuration for EVE-MCU-Dev, or the application requires access to the INT# signal.
 
 Ensure that the power supply from the Infineon PSoC 6 module is capable of also powering the EVE board. If using third-party modules which may consume more current, a separate power connection to the EVE module could be used, with the grounds of the Infineon PSoC 6 and EVE modules common to both power sources.
 

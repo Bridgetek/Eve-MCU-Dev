@@ -344,8 +344,8 @@ This function can be called at any time.
 
 **Returns:**
 
-- zero if there is no interrupt.
-- >0 if the EVE device is asserting an interrupt.
+- 0 if the INT# line is asserted (logic low).
+- >0 if the INT# line is deasserted (logic high).
 - -1 if the MCU or Platform does not support reading the interrupt line.
 
 **Format:** 
@@ -360,7 +360,8 @@ Test if an interrupt flag is set.
 | ---  | ---  | ---  | ---  | ---  |
 | Yes  | Yes  | Yes  | Yes  | Yes  |
 
-> **Note:** This is only compiled if the co-processor method is set to `EVE_COPROC_INT`.
+> **NOTE:** This function is only compiled if `EVE_COPRO_METHOD` is
+set to `EVE_COPRO_INT` or the `EVE_MANAGE_INTERRUPTS` macro is defined.
 
 **Detailed Description:**
 

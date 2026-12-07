@@ -66,6 +66,17 @@ int MCU_Init(void)
         return -1;
     }
 
+    result = cyhal_gpio_init(EVE_PSOC6_INT_PIN,
+                         CYHAL_GPIO_DIR_INPUT,
+                         CYHAL_GPIO_DRIVE_NONE, false);
+
+    if (result != CY_RSLT_SUCCESS)
+    {
+        cyhal_gpio_free(EVE_PSOC6_PD_PIN);
+        cyhal_gpio_free(EVE_PSOC6_CS_PIN);
+        return -1;
+    }
+
     result = cyhal_spi_init(&eve_spi,
                             EVE_PSOC6_MOSI_PIN,
                             EVE_PSOC6_MISO_PIN,
@@ -79,11 +90,25 @@ int MCU_Init(void)
     {
         cyhal_gpio_free(EVE_PSOC6_PD_PIN);
         cyhal_gpio_free(EVE_PSOC6_CS_PIN);
+        cyhal_gpio_free(EVE_PSOC6_INT_PIN);
         return -1;
     }
 
     eve_spi_initialized = true;
-    return eve_spi_set_frequency(EVE_PSOC6_SPI_INIT_HZ);
+
+    if (eve_spi_set_frequency(EVE_PSOC6_SPI_INIT_HZ) != 0)
+    {
+        cyhal_spi_free(&eve_spi);
+        eve_spi_initialized = false;
+
+        cyhal_gpio_free(EVE_PSOC6_INT_PIN);
+        cyhal_gpio_free(EVE_PSOC6_PD_PIN);
+        cyhal_gpio_free(EVE_PSOC6_CS_PIN);
+
+        return -1;
+    }
+
+    return 0;
 }
 
 int MCU_Deinit(void)
@@ -95,6 +120,7 @@ int MCU_Deinit(void)
     }
     cyhal_gpio_free(EVE_PSOC6_PD_PIN);
     cyhal_gpio_free(EVE_PSOC6_CS_PIN);
+    cyhal_gpio_free(EVE_PSOC6_INT_PIN);
     return 0;
 }
 

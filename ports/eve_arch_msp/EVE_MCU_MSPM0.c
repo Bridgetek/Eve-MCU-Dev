@@ -371,12 +371,13 @@ inline void MCU_PDhigh(void)
 }
 
 // ------------------------ interrupt input ------------------------------------
-int MCU_Int(void) 
+int MCU_Int(void)
 {
 #if !defined(EVE_USE_CMDB_METHOD) && defined(EVE_USE_INTERRUPT_METHOD)
 #error EVE_USE_INTERRUPT_METHOD (EVE Interrupt pin) is not supported on MSPM0
 #endif
-    return 1;
+    // Do not support the interrupt line.
+    return -1;
 }
 
 // ------------------- msec delay based on MCLK (CPU_FREQ) ----------------------

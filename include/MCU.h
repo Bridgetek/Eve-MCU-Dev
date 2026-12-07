@@ -248,8 +248,9 @@ void MCU_PDhigh(void);
  * @details This function reads the interrupt input GPIO from the EVE device.
  *      The EVE INT# signal is active low. The mechanism for reading the input
  *      signal is MCU specific.
- * @returns Zero when INT# is asserted (logic low), non-zero when INT# is
- *      deasserted (logic high).
+ * @returns 0 when INT# is asserted (logic low),
+ *          >0 when INT# is deasserted (logic high),
+ *          or -1 if reading the interrupt line is unsupported.
  */
 int MCU_Int(void);
 
