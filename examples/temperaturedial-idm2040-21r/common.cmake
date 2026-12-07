@@ -1,8 +1,10 @@
 # Common CMake include file common to all builds of the example
 
-# Set directories for example code, configuration and snippets
+# Set directories for example code, configuration, assets and snippets
 set(EXAMPLE_COMMON "${CMAKE_CURRENT_SOURCE_DIR}/../common")
 set(EXAMPLE_CONFIG "${EXAMPLE_COMMON}/config")
+set(EXAMPLE_ASSETS "${EXAMPLE_COMMON}/assets")
+set(EXAMPLE_IDM2040_21R "${EXAMPLE_COMMON}/idm2040-21r")
 set(EXAMPLE_SNIPPETS "${CMAKE_CURRENT_SOURCE_DIR}/../../snippets")
 
 # Create the example executable
@@ -12,9 +14,10 @@ add_executable(${EXAMPLE_PROJECT_NAME}
 # Source files for example code library
 add_library(eve_example
         ${EXAMPLE_COMMON}/eve_example.c
-        ${EXAMPLE_COMMON}/eve_assets.c
-        ${EXAMPLE_COMMON}/idm2040_21r_input.c
-        ${EXAMPLE_COMMON}/idm2040_21r_serial.c
+        ${EXAMPLE_ASSETS}/eve_assets.c
+        ${EXAMPLE_IDM2040_21R}/idm2040_21r_input.c
+        ${EXAMPLE_IDM2040_21R}/idm2040_21r_serial.c
+        ${EXAMPLE_IDM2040_21R}/idm2040_21r_serial_async.c
 )
 
 # Snippet files to add to example code library
@@ -33,6 +36,8 @@ target_include_directories(eve_library BEFORE PUBLIC
 target_include_directories(eve_example BEFORE PUBLIC
         ${EXAMPLE_CONFIG}/ # Headers for EVE configuration
         ${EXAMPLE_COMMON}/ # Headers for example code
+        ${EXAMPLE_ASSETS}/ # Headers for example assets
+        ${EXAMPLE_IDM2040_21R}/ # Headers for IDM2040-21R peripheral support
         ${CMAKE_CURRENT_SOURCE_DIR}
         ${API_DIRECTORY}/include # Headers for EVE library
         ${EXAMPLE_SNIPPETS}/ # Headers for snippets

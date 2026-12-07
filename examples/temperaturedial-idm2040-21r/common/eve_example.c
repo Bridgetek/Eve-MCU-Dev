@@ -440,34 +440,72 @@ static void check_touch_input(void)
 /* Serial communication */
 
 /**
- * @brief Transmit the selected set temperature over the configured
- *        serial interface.
- * @note The temperature is transmitted as an ASCII string and is
- *       terminated with a carriage return and line feed.
+ * @brief Queue the selected set temperature for transmission on Core 1.
+ * @note The temperature is transmitted as an ASCII string terminated
+ *       with a carriage return and line feed.
  */
 static void send_set_temperature(void)
 {
     char data[16];
 
     // Convert the set temperature to an ASCII string
-    const int length = snprintf(data, sizeof(data), "%d\r\n",
-                                temperature_set);
+    const int length = snprintf(data, sizeof(data), "%d\r\n", temperature_set);
 
     // Validate the formatted string length
     if (length <= 0 || (size_t)length >= sizeof(data))
         return;
 
-    // Transmit the set temperature
-    if (serial_write(serial_port, (const uint8_t *)data, (size_t)length))
+    // Queue the set temperature for transmission on Core 1
+    if (serial_async_write(serial_port, (const uint8_t *)data, (size_t)length))
     {
-        EVE_DEBUG_PRINTF("[%lu ms] Set temperature transmitted: %d C.\n",
-                         GET_TIME(),
-                         temperature_set);
+        EVE_DEBUG_PRINTF("[%lu ms] Set temperature transmission queued, value: %d\n",
+                        GET_TIME(), temperature_set);
     }
     else
     {
-        EVE_DEBUG_ERROR("[%lu ms] ERROR: Set temperature transmission failed.\n",
-                        GET_TIME());
+        EVE_DEBUG_ERROR("[%lu ms] ERROR: Unable to queue set temperature transmission.\n",
+                       GET_TIME());
+    }
+}
+
+/**
+ * @brief Process serial communication events received from Core 1.
+ */
+static void process_serial_events(void)
+{
+    SERIAL_EVENT event;
+
+    // Process up to eight events per application iteration
+    for (uint32_t i = 0; i < 8u && serial_async_get_event(&event); i++)
+    {
+        if (event.type == SERIAL_EVENT_TX_COMPLETE)
+        {
+            // Report the transmission result and any associated error flags
+            if (event.success)
+                EVE_DEBUG_PRINTF("[%lu ms] %s transmission complete.\n",
+                                GET_TIME(),
+                                event.port == IDM2040_21R_UART ? "UART" : "RS485");
+            else
+                EVE_DEBUG_ERROR("[%lu ms] ERROR: %s transmission failed: 0x%02lX.\n",
+                                GET_TIME(),
+                                event.port == IDM2040_21R_UART ? "UART" : "RS485",
+                                (unsigned long)event.errors);
+        }
+        else if (event.type == SERIAL_EVENT_RX_DATA)
+        {
+            // Received data is not used in the current example.
+            // A function could be implemented here to process external temperature
+            // measurements, device responses or incoming control commands, e.g.:
+            // process_serial_rx_data(event.port, event.data, event.length);
+        }
+        else if (event.type == SERIAL_EVENT_RX_ERROR)
+        {
+            // Report accumulated receive errors
+            EVE_DEBUG_ERROR("[%lu ms] ERROR: %s receive error: 0x%02lX.\n",
+                            GET_TIME(),
+                            event.port == IDM2040_21R_UART ? "UART" : "RS485",
+                            (unsigned long)event.errors);
+        }
     }
 }
 
@@ -1195,8 +1233,10 @@ static bool generate_static_screen_contents(uint32_t ram_g_start)
     // Determine the generated display list size
     const uint32_t size = EVE_LIB_MemRead32(EVE_REG_CMD_DL);
 
-    // Ensure sufficient RAM_G is available
-    if (!size || size > 8192u ||
+    // Validate the display list size and ensure sufficient RAM_G is available
+    if (!size || (size & 3u) ||
+        size > EVE_RAM_DL_SIZE ||
+        static_screen_location >= ram_g_size ||
         size > (ram_g_size - static_screen_location))
     {
         EVE_DEBUG_ERROR("[%lu ms] ERROR: Invalid static screen allocation.\n", GET_TIME());
@@ -1327,11 +1367,13 @@ static void eve_display(void)
         // Check for touches on the screen
         check_touch_input();
 
-        // Read rotary encoder and button inputs and transmit
-        // the set temperature when confirmed via button release
+        // Read rotary encoder and button inputs and queue the
+        // set temperature for transmission when confirmed
         if (check_encoder_button_input())
             send_set_temperature();
 
+        // Process serial communication events from Core 1
+        process_serial_events();
 
         // Update the arc fill animation
         animate_arc_fill();
@@ -1386,9 +1428,9 @@ void eve_example(void)
         return;
     }
 
-    // Initialise the UART and RS485 serial interfaces
-    EVE_DEBUG_PRINTF("[%lu ms] Initialising IDM2040-21R serial interfaces...\n", GET_TIME());
-    if (!idm2040_21r_serial_init(uart_baud, rs485_baud))
+    // Launch Core 1 and initialise the UART and RS485 serial interfaces
+    EVE_DEBUG_PRINTF("[%lu ms] Initialising IDM2040-21R serial interfaces on Core 1...\n", GET_TIME());
+    if (!idm2040_21r_serial_async_init(uart_baud, rs485_baud))
     {
         EVE_DEBUG_ERROR("ERROR: IDM2040-21R serial initialisation failed.\n");
         return;

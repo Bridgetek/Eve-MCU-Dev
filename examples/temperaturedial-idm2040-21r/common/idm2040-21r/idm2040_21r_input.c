@@ -1,8 +1,9 @@
 /**
  * @file idm2040_21r_input.c
  * @brief Rotary encoder and push-button support for the IDM2040-21R.
- * @note Initialise and poll the inputs on the same RP2040 core.
- *       This implementation uses the default GPIO callback for that core.
+ * @note Initialise and poll the inputs on the same RP2040 core. GPIO 
+ *       interrupts are handled on that core. Local interrupt masking 
+ *       does not provide multicore synchronisation.
  */
 /*
  * ============================================================================
@@ -75,15 +76,15 @@
 
 /* LOCAL VARIABLES ****************************************************************/
 
-// Input initialisation state
+// Input initialisation state, accessed only from the owning core
 static bool input_initialised = false;
 
-// Encoder state
+// Encoder state; encoder_delta is shared with the local GPIO ISR
 static volatile int encoder_delta = 0;
 static uint8_t encoder_previous_state = 0;
 static int8_t encoder_transition_count = 0;
 
-// Button state
+// Button state; raw state and timestamp are shared with the local GPIO ISR
 static volatile bool button_raw_pressed = false;
 static volatile uint32_t button_last_change = 0;
 static bool button_pressed = false;
@@ -124,7 +125,8 @@ static uint8_t encoder_get_state(void)
  * @param gpio GPIO pin which generated the interrupt.
  * @param events GPIO interrupt event mask.
  *
- * @note GPIO interrupt events are acknowledged automatically by the SDK.
+ * @note Executes on the core configured during input initialisation.
+ *       GPIO interrupt events are acknowledged automatically by the SDK.
  */
 static void gpio_callback(uint gpio, uint32_t events)
 {
@@ -194,7 +196,7 @@ static void gpio_callback(uint gpio, uint32_t events)
  */
 static void encoder_init(void)
 {
-    // Disable encoder interrupts during initialisation
+    // Disable encoder interrupts on the current core during initialisation
     gpio_set_irq_enabled(IDM2040_21R_ENCODER_PIN_A, GPIO_IRQ_EVENTS, false);
     gpio_set_irq_enabled(IDM2040_21R_ENCODER_PIN_B, GPIO_IRQ_EVENTS, false);
 
@@ -227,6 +229,7 @@ static void encoder_init(void)
  * @param[out] data Signed number of clicks since the previous read:
  *                  positive for right, negative for left and zero for no net
  *                  movement. If NULL, the accumulated value is not cleared.
+ * @note Call from foreground code on the initialising core.
  */
 void encoder_read(int *data)
 {
@@ -241,7 +244,7 @@ void encoder_read(int *data)
         return;
     }
 
-    // Temporarily disable interrupts to protect the accumulated movement
+    // Disable local interrupts to protect the read-and-clear from the GPIO ISR
     const uint32_t irq_state = save_and_disable_interrupts();
 
     // Read and clear the accumulated encoder movement
@@ -265,7 +268,7 @@ void encoder_read(int *data)
  */
 static void button_init(void)
 {
-    // Disable button interrupts during initialisation
+    // Disable button interrupts on the current core during initialisation
     gpio_set_irq_enabled(IDM2040_21R_BUTTON_PIN, GPIO_IRQ_EVENTS, false);
 
     // Configure the push-button as an input with a pull-up resistor
@@ -292,6 +295,7 @@ static void button_init(void)
  * @param[out] data Button event: IDM2040_21R_BUTTON_NONE,
  *                  IDM2040_21R_BUTTON_PRESS or IDM2040_21R_BUTTON_RELEASE.
  *                  If NULL, no event is processed.
+ * @note Call regularly from foreground code on the initialising core.
  */
 void button_read(int *data)
 {
@@ -306,7 +310,7 @@ void button_read(int *data)
     if (!input_initialised)
         return;
 
-    // Temporarily disable interrupts to protect the button state
+    // Disable local interrupts to protect the button state and timestamp
     const uint32_t irq_state = save_and_disable_interrupts();
 
     // Check whether the raw button state has changed and remained stable
@@ -342,8 +346,8 @@ void button_read(int *data)
  * @return true if initialisation has completed or the inputs are
  *         already initialised.
  *
- * @note Initialise and poll the inputs on the same RP2040 core.
- *       This function configures the default GPIO callback for that core.
+ * @note Call on the core responsible for input handling.
+ *       This function configures that core's default GPIO callback.
  */
 bool idm2040_21r_input_init(void)
 {
@@ -355,14 +359,14 @@ bool idm2040_21r_input_init(void)
     encoder_init();
     button_init();
 
-    // Register the default GPIO callback and enable encoder channel A interrupts
+    // Register the default GPIO callback and enable channel A interrupts on this core
     gpio_set_irq_enabled_with_callback(IDM2040_21R_ENCODER_PIN_A,
                                        GPIO_IRQ_EVENTS, true, &gpio_callback);
 
-    // Enable encoder channel B interrupts using the same callback
+    // Enable encoder channel B interrupts on this core using the same callback
     gpio_set_irq_enabled(IDM2040_21R_ENCODER_PIN_B, GPIO_IRQ_EVENTS, true);
 
-    // Enable push-button interrupts using the same callback
+    // Enable push-button interrupts on this core using the same callback
     gpio_set_irq_enabled(IDM2040_21R_BUTTON_PIN, GPIO_IRQ_EVENTS, true);
 
     // Record completion of the initialisation sequence

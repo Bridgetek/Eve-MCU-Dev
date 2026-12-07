@@ -1,12 +1,14 @@
 /**
- * @file arc_gradient_rgb565.h
  * @note Image conversion command:
- *       eab_tools pre82x img_cvt -i assets/arc_gradient.png -o /assets
+ *       eab_tools pre82x img_cvt -i assets/arc_gradient.png -o assets/
  *       -f RGB565 -d FLOYD_STEINBERG_SERPENTINE
-* @note Binary-to-C conversion command:
- *       eab_tools bin2c -i assets/arc_gradient_256x256_RGB565.raw -o /assets
+ *
+ * @note Binary-to-C conversion command:
+ *       eab_tools bin2c -i assets/arc_gradient_256x256_RGB565.raw -o assets/
  *       -t byte -f hexa -n 30
- */
+ *
+ * @note Copy the generated C array into common/assets/arc_gradient_rgb565.h
+ *       for use within the example.
 /*
  * ============================================================================
  * (C) Copyright,  Bridgetek Pte. Ltd.

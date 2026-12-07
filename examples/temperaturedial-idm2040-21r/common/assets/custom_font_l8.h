@@ -1,8 +1,12 @@
 /**
  * @file custom_font_l8.h
- * @note Font conversion arguments:
- *       eab_tools pre82x font -f legacy -i "Font.ttf"
- *       -s 100 -D 72 -d 0 -c setfont -l 48 -E L8 -u /nums.txt -o /assets -p
+ * @note Font conversion command:
+ *       eab_tools pre82x font -f legacy -i "assets/Font.ttf"
+ *       -s 100 -D 72 -d 0 -c setfont -l 48 -E L8 -u assets/nums.txt
+ *       -o assets/ -p
+ *
+ * @note Copy the generated C array into common/assets/custom_font_l8.h
+ *       for use within the example.
  */
 /*
  * ============================================================================

@@ -16,7 +16,9 @@ Techniques demonstrated in the [colourpicker](../colourpicker) example are utili
 
 Static screen content is generated once and stored in `RAM_G` for reuse in subsequent display lists using the `CMD_APPEND` co-processor command. This reduces the number of commands required to render each screen update and improves rendering efficiency.
 
-The example also includes interrupt-driven UART and RS485 communication support, allowing the selected temperature to be transmitted to an external device as an ASCII string when confirmed using the push-button. The current temperature is simulated within the example, allowing users to implement their own external temperature monitoring and control functionality as required.
+The example utilises both cores of the RP2040. Core 0 handles EVE communications, display rendering, user input and application logic, whilst Core 1 handles interrupt-driven UART and RS485 communications. Inter-core queues allow serial transmission and local echo verification to be performed independently of the graphical application.
+
+The selected temperature is transmitted to an external device as an ASCII string when confirmed using the push-button. The current temperature is simulated within the example, allowing users to implement their own external temperature monitoring and control functionality as required.
 
 ## Screenshot
 
@@ -55,23 +57,34 @@ The example program in the common code is then called.
 
 ## Common Files and Folders
 
-The example contains a common directory several files which comprise all of the demo functionality.
+The `common` directory contains the example application and is organised into subdirectories for asset handling, IDM2040-21R peripheral support and EVE configuration.
+
+- [`common/`](common/) - Main application source and header files.
+- [`common/assets/`](common/assets/) - Converted image and font data, asset properties and RAM_G allocation and loading routines.
+- [`common/idm2040_21r/`](common/idm2040_21r/) - Module-specific rotary encoder, push-button, UART and RS485 communication support, including a asynchronous serial communication layer.
+- [`common/config/`](common/config/) - Example-specific EVE configuration and definition headers.
+
+The `common.cmake` file defines the source files and include directories for this structure, using `EXAMPLE_ASSETS`, `EXAMPLE_CONFIG` and `EXAMPLE_IDM2040_21R` for the additional subdirectories.
+
+The separate `assets` directory at the example root contains the source image and font files and asset conversions.
 
 ## Files and Folders
 
 | File/Folder | Description |
 | --- | --- |
 | [README.md](README.md) | This file |
-| [common/arc_gradient_rgb565.h](common/arc_gradient_rgb565.h) | Converted RGB565 gradient bitmap data |
-| [common/custom_font_l8.h](common/custom_font_l8.h) | Converted L8 font data |
 | [common/eve_example.c](common/eve_example.c) | Example application source code and user interface rendering routines |
 | [common/eve_example.h](common/eve_example.h) | Example application header and required library includes |
-| [common/eve_assets.c](common/eve_assets.c) | Asset properties, RAM_G allocation and asset loading routines |
-| [common/eve_assets.h](common/eve_assets.h) | Asset structure definitions, declarations and asset loading function prototype |
-| [common/idm2040_21r_input.c](common/idm2040_21r_input.c) | Rotary dial and push-button input handling routines |
-| [common/idm2040_21r_input.h](common/idm2040_21r_input.h) | Input configuration, event definitions and function prototypes |
-| [common/idm2040_21r_serial.c](common/idm2040_21r_serial.c) | Interrupt-driven UART and RS485 communication routines |
-| [common/idm2040_21r_serial.h](common/idm2040_21r_serial.h) | Serial interface definitions, receive error flags and function prototypes |
+| [common/assets/eve_assets.c](common/assets/eve_assets.c) | Asset properties, RAM_G allocation and asset loading routines |
+| [common/assets/eve_assets.h](common/assets/eve_assets.h) | Asset structure definitions, declarations and asset loading function prototype |
+| [common/assets/arc_gradient_rgb565.h](common/assets/arc_gradient_rgb565.h) | Converted RGB565 gradient bitmap data |
+| [common/assets/custom_font_l8.h](common/assets/custom_font_l8.h) | Converted L8 font data |
+| [common/idm2040_21r/idm2040_21r_input.c](common/idm2040_21r/idm2040_21r_input.c) | Rotary dial and push-button input handling routines |
+| [common/idm2040_21r/idm2040_21r_input.h](common/idm2040_21r/idm2040_21r_input.h) | Input configuration, event definitions and function prototypes |
+| [common/idm2040_21r/idm2040_21r_serial.c](common/idm2040_21r/idm2040_21r_serial.c) | Interrupt-driven UART and RS485 communication routines |
+| [common/idm2040_21r/idm2040_21r_serial.h](common/idm2040_21r/idm2040_21r_serial.h) | Serial interface definitions, receive error flags and function prototypes |
+| [common/idm2040_21r/idm2040_21r_serial_async.c](common/idm2040_21r/idm2040_21r_serial_async.c) | Core 1 serial communication processing and inter-core queue management |
+| [common/idm2040_21r/idm2040_21r_serial_async.h](common/idm2040_21r/idm2040_21r_serial_async.h) | Asynchronous serial interface, communication event definitions and function prototypes |
 | [common/config/EVE_config.h](common/config/EVE_config.h) | Custom EVE configuration header for the example |
 | [common/config/EVE_defs.h](common/config/EVE_defs.h) | Custom EVE configuration definitions for the example |
 | [snippets/touch.c](../snippets/touch.c) | Calibration and touch detection routines |
@@ -80,9 +93,25 @@ The example contains a common directory several files which comprise all of the 
 | [snippets/platform/platform_time.c](../snippets/platform/platform_time.c) | Platform-independent timing routines |
 | [common.cmake](common.cmake) | Common CMake build configuration |
 | [pico](pico) | RP2040-specific build configuration and application entry point |
+| [pico/CMakeLists.txt](pico/CMakeLists.txt) | RP2040-specific CMake build configuration and SDK dependencies |
 | [assets](assets) | Directory containing the image and font asset conversions used in the example |
 | [docs](docs) | Documentation support files |
 
+### `common.cmake`
+
+This file defines the common build configuration for the example, including
+source files, header include directories, EVE configuration files and
+required snippets.
+
+### `pico/CMakeLists.txt`
+
+This file provides the RP2040-specific build configuration for the example.
+It initialises the Raspberry Pi Pico SDK, includes the common build
+configuration, adds platform-specific source files and links the required
+SDK and EVE libraries.
+
+It also configures the application build definitions and generates the
+output files required for programming the module.
 
 ### `eve_example.c`
 
@@ -119,9 +148,9 @@ void eve_example(void)
         return;
     }
 
-    // Initialise the UART and RS485 serial interfaces
-    EVE_DEBUG_PRINTF("[%lu ms] Initialising IDM2040-21R serial interfaces...\n", GET_TIME());
-    if (!idm2040_21r_serial_init(uart_baud, rs485_baud))
+    // Launch Core 1 and initialise the UART and RS485 serial interfaces
+    EVE_DEBUG_PRINTF("[%lu ms] Initialising IDM2040-21R serial interfaces on Core 1...\n", GET_TIME());
+    if (!idm2040_21r_serial_async_init(uart_baud, rs485_baud))
     {
         EVE_DEBUG_ERROR("ERROR: IDM2040-21R serial initialisation failed.\n");
         return;
@@ -140,9 +169,11 @@ The `eve_load_assets()` function is then called to load the RGB565 gradient bitm
 
 The `idm2040_21r_input_init()` function configures the GPIO pins and interrupts required to support the IDM2040-21R's integrated rotary dial and push-button.
 
-The `idm2040_21r_serial_init()` function then configures the UART and RS485 serial interfaces using the specified baud rates, including the interrupt-driven receive buffers.
+The `idm2040_21r_serial_async_init()` function then initialises the inter-core communication queues and launches Core 1. Core 1 configures the UART and RS485 serial interfaces using the specified baud rates and reports the initialisation result to Core 0. Touchscreen calibration is completed before Core 1 is launched, as the calibration storage routines may perform flash erase and programming operations.
 
-Once the preceding steps are complete, the `eve_display()` function generates the static screen content and enters the main application loop. Each iteration of the loop handles user inputs, serial transmission of the confirmed temperature setting, and updates to the arc gauge and animated temperature readout. A new display list is generated when a screen update is required.
+Once the preceding steps are complete, the `eve_display()` function generates the static screen content and enters the main application loop on Core 0. Each iteration of the loop handles user inputs, queues the confirmed temperature setting for serial transmission using `send_set_temperature()`, processes serial communication events using `process_serial_events()`, and updates the arc gauge and animated temperature readout. A new display list is generated when a screen update is required.
+
+Serial transmission and RS485 local echo verification are handled by Core 1, allowing the main application loop to continue without waiting for these operations to complete.
 
 Throughout the initialisation process, timestamped debug messages are provided using the `platform_time` snippet.
 
@@ -156,7 +187,7 @@ The function returns the next available RAM_G address for subsequent memory allo
 
 ### `idm2040_21r_input.c`
 
-This file provides routines for configuring and reading the IDM2040-21R's integrated rotary dial and push-button. GPIO interrupts are used to detect input state changes, with quadrature decoding for the rotary encoder and software debouncing for the push-button.
+This file provides routines for configuring and reading the IDM2040-21R's integrated rotary dial and push-button. GPIO interrupts on Core 0 are used to detect input state changes, with quadrature decoding for the rotary encoder and software debouncing for the push-button.
 
 The following functions are provided for use within the application:
 
@@ -172,20 +203,45 @@ This file provides routines for configuring and communicating via the UART and R
 
 The RS485 implementation also manages the transceiver direction control and verifies the local echo of transmitted data.
 
-The following functions are provided for use within the application:
+In this example, the serial interfaces are initialised and accessed exclusively from Core 1. The UART receive interrupts are also handled on Core 1, whilst the EVE communications and GPIO input interrupts remain on Core 0.
+
+The following functions are provided for use by the asynchronous serial communication layer:
 
 - `idm2040_21r_serial_init()` - Initialises both serial interfaces using the specified baud rates and configures the receive interrupts.
 - `serial_read()` - Performs a non-blocking read of available data from the selected interface's receive buffer, returning the number of bytes read.
 - `serial_write()` - Performs a blocking transmission of data via the selected interface, returning the success or failure of the operation. For RS485, this also includes verification of the transmitted data against the local echo.
 - `serial_get_rx_errors()` - Retrieves and clears accumulated receive error flags, including receive buffer overflows and UART reception errors.
+- `serial_get_tx_errors()` - Retrieves the error flags associated with the most recent transmission attempt, including invalid parameters, pending RS485 receive data and local echo verification failures.
 
 The `IDM2040_21R_UART` and `IDM2040_21R_RS485` enumeration values are used to select the required interface when calling the read, write and error reporting functions.
 
-In this example, the `serial_write()` function is used to transmit the selected temperature as an ASCII string, terminated with a carriage return and line feed (\r\n), when the user confirms their selection using the push-button. 
+The serial communication routines can be used independently of the asynchronous serial communication layer in single-core applications. The asynchronous layer provided by `idm2040_21r_serial_async.c` and `idm2040_21r_serial_async.h` is optional and is utilised in this example to demonstrate the benefits of separating serial communications from EVE rendering and application processing using both cores of the RP2040.
 
-The serial interface used by the example can be selected by modifying the `serial_port` constant in `eve_example.c`. Both interfaces are configured to operate at 9600 baud by default, using 8 data bits, no parity, one stop bit and no flow control.
+### `idm2040_21r_serial_async.c`
 
-Receive and error reporting functionality is provided to allow users to extend the example with bidirectional communication as required.
+This file provides the asynchronous serial communication layer used to separate the main application running on Core 0 from the UART and RS485 communication processing running on Core 1. Multicore-safe queues provided by the Pico SDK are used to transfer transmission requests and serial communication events between the two cores.
+
+Core 0 handles the EVE communications, display rendering, rotary encoder and push-button inputs, touchscreen inputs and application temperature management. Core 1 handles serial transmission, interrupt-driven reception, RS485 transceiver direction control, local echo verification and serial error reporting.
+
+The following functions are provided for use within the main application:
+
+- `idm2040_21r_serial_async_init()` - Initialises the inter-core queues, launches Core 1 and waits for the serial interface initialisation result.
+- `serial_async_write()` - Queues a transmission request for the selected serial interface without waiting for the transmission to complete.
+- `serial_async_get_event()` - Performs a non-blocking read of available serial communication events, including transmission results, received data and receive errors.
+
+Transmission requests and communication events can contain up to 256 bytes of data, as defined by `SERIAL_ASYNC_DATA_SIZE` in `idm2040_21r_serial_async.h`. This matches the maximum RS485 transmission length supported by the underlying serial driver. The transmission request queue supports eight entries and the communication event queue supports 32 entries.
+
+A successful call to `serial_async_write()` indicates that the transmission request has been queued, rather than that the data has been transmitted. The transmission result is returned to Core 0 through the communication event queue. If the transmission request queue is full, the new request is rejected. If the communication event queue is full, Core 1 defers processing new transmission requests and forwarding received data and errors until space becomes available.
+
+In this example, the `send_set_temperature()` function uses `serial_async_write()` to queue the selected temperature as an ASCII string, terminated with a carriage return and line feed (`\r\n`), when the user confirms their selection by releasing the push-button. This allows the transmitted temperature to be displayed directly using a serial terminal application such as PuTTY.
+
+The serial interface used by the example can be selected by modifying the `serial_port` constant in `eve_example.c`. Both interfaces are configured to operate at 9600 baud by default, using 8 data bits, no parity, one stop bit and no flow control. The baud rates can be adjusted using the `uart_baud` and `rs485_baud` constants.
+
+The `process_serial_events()` function processes transmission results and receive errors on Core 0. Transmission completion events include the transmission result and any associated TX error flags, allowing the main application to identify the cause of a transmission failure. Both transmission and receive errors are reported through timestamped debug messages.
+
+Received data is not used by the current application, but the receive event handling provides a means for users to extend the example with bidirectional communication as required.
+
+The asynchronous serial communication layer utilises the `pico_multicore` and `pico_util` libraries provided by the Pico SDK.
 
 ### `touch.c`
 

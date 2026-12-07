@@ -1,7 +1,12 @@
 /**
  * @file idm2040_21r_serial.c
  * @brief UART and RS485 serial communication support for the IDM2040-21R.
- * @note Initialise and access the serial interfaces from the same RP2040 core.
+ * @details Interrupt-driven reception, blocking transmission and RS485
+ *          driver enable control and local echo verification.
+ * @note Initialise and access the driver on the same RP2040 core. Local
+ *       interrupt masking does not provide inter-core synchronisation.
+ * @note Both UART peripherals and their IRQ handlers are reserved by this
+ *       driver. UART0 must not be used for standard I/O.
  */
 /*
  * ============================================================================
@@ -60,95 +65,98 @@
 
 /* CONSTANTS ***********************************************************************/
 
-// UART interface
+// External UART interface (UART0)
 #define SERIAL_UART      uart0
 #define UART_TX_PIN      0u
 #define UART_RX_PIN      1u
 #define UART_PARITY      UART_PARITY_NONE
 
-// RS485 interface
+// Half-duplex RS485 interface (UART1)
 #define SERIAL_RS485     uart1
 #define RS485_TX_PIN     8u
 #define RS485_RX_PIN     9u
-#define RS485_POL_PIN    16u
-#define RS485_DE_PIN     27u
+#define RS485_POL_PIN    16u // Transceiver polarity control
+#define RS485_DE_PIN     27u // Active-high driver enable
 #define RS485_PARITY     UART_PARITY_NONE
 #define RS485_POLARITY   0u
 
-// RS485 driver enable setup time
+// Driver settling time before transmission (us)
 #define RS485_DE_SETUP_US 10u
 
-// Receive ring buffer configuration
+// Power-of-two buffer size for mask-based wrapping. One slot is reserved
+// to distinguish full from empty, leaving 511 usable bytes per interface.
 #define RX_BUFFER_SIZE   512u
 #define RX_BUFFER_MASK   (RX_BUFFER_SIZE - 1u)
 
-// Maximum RS485 transmission length
+// Limit RS485 TX to 256 bytes, leaving room for echo and incoming data.
 #define RS485_TX_MAX     (RX_BUFFER_SIZE / 2u)
 
-// UART data register reception error bits
+// UART DR bits 11:8: overrun, break, parity and framing errors.
 #define RX_DR_ERROR_MASK 0x0F00u
 
 /* TYPES ***************************************************************************/
 
-// Receive ring buffer
+// Receive state shared by the ISR and foreground code on the owning core.
 typedef struct
 {
     uint8_t data[RX_BUFFER_SIZE];
-    volatile uint32_t head;
-    volatile uint32_t tail;
-    volatile uint32_t errors;
+    volatile uint32_t head;   // Next write position (ISR)
+    volatile uint32_t tail;   // Next read position (foreground)
+    volatile uint32_t errors; // Accumulated receive error flags
 } SERIAL_RX_BUFFER;
 
 /* LOCAL VARIABLES ****************************************************************/
 
-// Independent receive buffers for UART and RS485
+// Independent receive buffers, initially empty (head == tail)
 static SERIAL_RX_BUFFER uart_rx;
 static SERIAL_RX_BUFFER rs485_rx;
 
-// RS485 local echo timeout
+// Timeout for missing echo bytes after transmission (us)
 static uint32_t rs485_echo_timeout_us;
 
 // Serial interface initialisation state
 static bool serial_initialised = false;
 
+// Error flags from the most recent transmission attempt
+static uint32_t serial_tx_errors = 0;
+
 /* FUNCTIONS ***********************************************************************/
 
 /**
- * @brief Transfer received UART data into the associated ring buffer.
+ * @brief Drain the receive FIFO into the associated software ring buffer.
  * @param uart UART peripheral.
- * @param rx Pointer to the receive ring buffer.
- * @note Called from the UART interrupt handler.
+ * @param rx Receive ring buffer.
+ * @note Called from the owning core's UART ISR. Invalid bytes and bytes
+ *       that cannot be stored are discarded and flagged.
  */
 static void serial_rx_irq(uart_inst_t *uart, SERIAL_RX_BUFFER *rx)
 {
     // Process all available bytes in the hardware receive FIFO
     while (uart_is_readable(uart))
     {
-        // Read the received byte and associated UART error flags
+        // Read DR directly to preserve the receive error bits
         const uint32_t raw = uart_get_hw(uart)->dr;
 
-        // Discard bytes received with UART errors
+        // Discard invalid entries and retain the error flag
         if (raw & RX_DR_ERROR_MASK)
         {
             rx->errors |= IDM2040_21R_RX_UART_ERROR;
             continue;
         }
 
-        // Calculate the next ring buffer write position
+        // Calculate the next write position with index wrapping
         const uint32_t head = rx->head;
         const uint32_t next = (head + 1u) & RX_BUFFER_MASK;
 
-        // Discard the newest byte if the receive buffer is full
+        // Buffer full: discard the newest byte rather than overwrite unread data
         if (next == rx->tail)
         {
             rx->errors |= IDM2040_21R_RX_OVERFLOW;
             continue;
         }
 
-        // Store the received byte
+        // Store the byte before publishing the new write position
         rx->data[head] = (uint8_t)raw;
-
-        // Advance the write position
         rx->head = next;
     }
 }
@@ -163,6 +171,7 @@ static void uart_rx_irq_handler(void)
 
 /**
  * @brief UART1 RS485 receive interrupt handler.
+ * @note Also receives the local echo during transmission.
  */
 static void rs485_rx_irq_handler(void)
 {
@@ -178,7 +187,8 @@ static void rs485_rx_irq_handler(void)
  * @param parity UART parity configuration.
  * @param irq UART interrupt number.
  * @param handler UART interrupt handler.
- * @return Actual configured baud rate.
+ * @return Actual baud rate after divider rounding.
+ * @note The corresponding IRQ must remain disabled on the other core.
  */
 static uint32_t serial_uart_init(uart_inst_t *uart, uint32_t baud,
                                  uint tx_pin, uint rx_pin,
@@ -188,17 +198,20 @@ static uint32_t serial_uart_init(uart_inst_t *uart, uint32_t baud,
     // Disable the UART interrupt during configuration
     irq_set_enabled(irq, false);
 
-    // Initialise the UART peripheral
-    const uint32_t actual_baud = uart_init(uart, baud);
+    // Hold the RX input high when no external device is connected
+    gpio_pull_up(rx_pin);
 
     // Configure the transmit and receive GPIO functions
     gpio_set_function(tx_pin, GPIO_FUNC_UART);
     gpio_set_function(rx_pin, GPIO_FUNC_UART);
 
+    // Initialise the UART peripheral
+    const uint32_t actual_baud = uart_init(uart, baud);
+
     // Disable hardware flow control
     uart_set_hw_flow(uart, false, false);
 
-    // Configure the UART data format
+    // Configure 8 data bits, one stop bit and the selected parity
     uart_set_format(uart, 8, 1, parity);
 
     // Enable the hardware FIFOs
@@ -207,22 +220,21 @@ static uint32_t serial_uart_init(uart_inst_t *uart, uint32_t baud,
     // Register the exclusive UART interrupt handler
     irq_set_exclusive_handler(irq, handler);
 
-    // Enable receive interrupts only
+    // Enable RX and receive timeout interrupts, but not TX interrupts
     uart_set_irqs_enabled(uart, true, false);
 
-    // Enable the UART interrupt
+    // Enable the UART interrupt on the executing core
     irq_set_enabled(irq, true);
 
     return actual_baud;
 }
 
 /**
- * @brief Initialise both IDM2040-21R serial interfaces.
- * @param uart_baud UART0 baud rate.
- * @param rs485_baud UART1 baud rate (maximum 500000 for MAX33072E).
- * @return true on success, false for invalid baud rates or repeated
- *         initialisation.
- * @note Initialise and access the serial interfaces from the same RP2040 core.
+ * @brief Initialise both serial interfaces and their receive interrupts.
+ * @param uart_baud UART0 baud rate (non-zero).
+ * @param rs485_baud UART1 baud rate (1 to 500000 for MAX33072E).
+ * @return true on completion; false for invalid rates or repeated initialisation.
+ * @note Call on the core that will own the serial interfaces.
  */
 bool idm2040_21r_serial_init(uint32_t uart_baud, uint32_t rs485_baud)
 {
@@ -233,7 +245,7 @@ bool idm2040_21r_serial_init(uint32_t uart_baud, uint32_t rs485_baud)
         return false;
     }
 
-    // Configure the RS485 driver enable GPIO
+    // Initialise DE low to leave the RS485 driver disabled
     gpio_init(RS485_DE_PIN);
     gpio_put(RS485_DE_PIN, 0);
     gpio_set_dir(RS485_DE_PIN, GPIO_OUT);
@@ -256,12 +268,13 @@ bool idm2040_21r_serial_init(uint32_t uart_baud, uint32_t rs485_baud)
                          RS485_PARITY, UART1_IRQ,
                          rs485_rx_irq_handler);
 
-    // Allow 32 bit periods plus margin for receiving the local echo
+    // Allow 32 bit periods at the actual baud rate plus a 5000 us margin
     rs485_echo_timeout_us = 5000u + (32000000u / actual_baud);
 
-    // Record successful initialisation
+    // Enable access to the serial interfaces once configuration is complete
     serial_initialised = true;
 
+    // Report the requested baud rates
     EVE_DEBUG_PRINTF("[%lu ms] IDM2040-21R: Serial initialisation complete "
                 "(UART: %lu baud, RS485: %lu baud).\n",
                 (unsigned long)to_ms_since_boot(get_absolute_time()),
@@ -288,11 +301,12 @@ static SERIAL_RX_BUFFER *serial_rx_buffer(IDM2040_21R_SERIAL_PORT port)
 }
 
 /**
- * @brief Read available received bytes without waiting for more data.
+ * @brief Read and consume available bytes without waiting for more data.
  * @param port Serial interface.
  * @param[out] data Destination buffer.
  * @param length Maximum number of bytes to read.
- * @return Number of bytes copied, or zero if no data is available.
+ * @return Number of bytes copied, or zero if unavailable or invalid.
+ * @note Returns raw bytes, not necessarily complete messages or strings.
  */
 size_t serial_read(IDM2040_21R_SERIAL_PORT port, uint8_t *data, size_t length)
 {
@@ -304,16 +318,14 @@ size_t serial_read(IDM2040_21R_SERIAL_PORT port, uint8_t *data, size_t length)
 
     size_t count = 0;
 
-    // Temporarily disable interrupts to protect the receive buffer
+    // Mask local interrupts to prevent concurrent updates by the RX ISR
     const uint32_t irq_state = save_and_disable_interrupts();
 
-    // Copy available bytes from the receive buffer
+    // Consume available bytes until the destination or ring buffer is exhausted
     while (count < length && rx->tail != rx->head)
     {
-        // Read the next available byte
         data[count++] = rx->data[rx->tail];
-
-        // Advance the receive buffer read position
+        // Advance and wrap the read position
         rx->tail = (rx->tail + 1u) & RX_BUFFER_MASK;
     }
 
@@ -327,10 +339,10 @@ size_t serial_read(IDM2040_21R_SERIAL_PORT port, uint8_t *data, size_t length)
  * @brief Verify and consume the RS485 local echo.
  * @param data Original transmitted data.
  * @param length Number of transmitted bytes.
- * @return true if all echoed bytes match, otherwise false.
+ * @return Zero on success, otherwise the associated TX error flag.
  * @note The receive buffer must be empty before transmission begins.
  */
-static bool rs485_check_echo(const uint8_t *data, size_t length)
+static uint32_t rs485_check_echo(const uint8_t *data, size_t length)
 {
     // Record the start time for echo verification
     const uint32_t start = time_us_32();
@@ -340,14 +352,14 @@ static bool rs485_check_echo(const uint8_t *data, size_t length)
         // Wait for the next echoed byte
         while (rs485_rx.tail == rs485_rx.head)
         {
-            // Check for an echo timeout
+            // Check whether the overall echo timeout has expired
             if ((uint32_t)(time_us_32() - start) >= rs485_echo_timeout_us)
-                return false;
+                return IDM2040_21R_TX_ECHO_TIMEOUT;
 
             tight_loop_contents();
         }
 
-        // Temporarily disable interrupts to protect the receive buffer
+        // Disable local interrupts to protect the receive buffer
         const uint32_t irq_state = save_and_disable_interrupts();
 
         // Check the received byte against the transmitted byte
@@ -356,7 +368,7 @@ static bool rs485_check_echo(const uint8_t *data, size_t length)
         if (rs485_rx.data[tail] != data[i])
         {
             restore_interrupts(irq_state);
-            return false;
+            return IDM2040_21R_TX_ECHO_MISMATCH;
         }
 
         // Consume the verified echo byte
@@ -366,7 +378,7 @@ static bool rs485_check_echo(const uint8_t *data, size_t length)
         restore_interrupts(irq_state);
     }
 
-    return true;
+    return 0;
 }
 
 /**
@@ -378,12 +390,27 @@ static bool rs485_check_echo(const uint8_t *data, size_t length)
  *         otherwise false.
  * @note Call from foreground code with interrupts enabled.
  *       RS485 requires bus ownership and an empty receive buffer.
+ * @note Transmission errors can be retrieved using serial_get_tx_errors().
  */
-bool serial_write(IDM2040_21R_SERIAL_PORT port, const uint8_t *data, size_t length)
+bool serial_write(IDM2040_21R_SERIAL_PORT port,
+                  const uint8_t *data, size_t length)
 {
-    // Validate the serial interface and source buffer
-    if (!serial_initialised || !data || !serial_rx_buffer(port))
+    // Clear errors from the previous transmission attempt
+    serial_tx_errors = 0;
+
+    // Ensure the serial interfaces have been initialised
+    if (!serial_initialised)
+    {
+        serial_tx_errors = IDM2040_21R_TX_NOT_INITIALISED;
         return false;
+    }
+
+    // Validate the serial interface and source buffer
+    if (!data || !serial_rx_buffer(port))
+    {
+        serial_tx_errors = IDM2040_21R_TX_INVALID_PARAM;
+        return false;
+    }
 
     // Nothing to transmit
     if (!length)
@@ -401,11 +428,18 @@ bool serial_write(IDM2040_21R_SERIAL_PORT port, const uint8_t *data, size_t leng
         return true;
     }
 
-    // Ensure sufficient receive buffer space for the RS485 local echo
-    if (length > RS485_TX_MAX ||
-        rs485_rx.head != rs485_rx.tail ||
+    // Ensure the RS485 transmission length is supported
+    if (length > RS485_TX_MAX)
+    {
+        serial_tx_errors = IDM2040_21R_TX_LENGTH_ERROR;
+        return false;
+    }
+
+    // Ensure no unread data is present before receiving the local echo
+    if (rs485_rx.head != rs485_rx.tail ||
         uart_is_readable(SERIAL_RS485))
     {
+        serial_tx_errors = IDM2040_21R_TX_RX_PENDING;
         return false;
     }
 
@@ -424,14 +458,17 @@ bool serial_write(IDM2040_21R_SERIAL_PORT port, const uint8_t *data, size_t leng
     // Disable the RS485 transmitter and release the bus
     gpio_put(RS485_DE_PIN, 0);
 
-    // Verify and consume the received local echo
-    return rs485_check_echo(data, length);
+    // Verify the local echo and record any transmission errors
+    serial_tx_errors = rs485_check_echo(data, length);
+
+    return (serial_tx_errors == 0);
 }
 
 /**
- * @brief Retrieve and clear the accumulated receive error flags.
+ * @brief Retrieve and clear accumulated receive error flags.
  * @param port Serial interface.
- * @return Receive error flags, or zero if no errors are present.
+ * @return Combined error flags, or zero if none are present or the port is invalid.
+ * @note Clears flags only, not buffered data; flags are not error counts.
  */
 uint32_t serial_get_rx_errors(IDM2040_21R_SERIAL_PORT port)
 {
@@ -441,10 +478,10 @@ uint32_t serial_get_rx_errors(IDM2040_21R_SERIAL_PORT port)
     if (!serial_initialised || !rx)
         return 0;
 
-    // Temporarily disable interrupts to protect the error flags
+    // Protect the read-and-clear operation from the local RX ISR
     const uint32_t irq_state = save_and_disable_interrupts();
 
-    // Read and clear the accumulated error flags
+    // Capture and clear the sticky error flags without discarding received data
     const uint32_t errors = rx->errors;
     rx->errors = 0;
 
@@ -452,4 +489,14 @@ uint32_t serial_get_rx_errors(IDM2040_21R_SERIAL_PORT port)
     restore_interrupts(irq_state);
 
     return errors;
+}
+
+/**
+ * @brief Retrieve the error flags from the most recent transmission attempt.
+ * @return Transmission error flags, or zero if no errors occurred.
+ */
+uint32_t serial_get_tx_errors(void)
+{
+    // Return the errors recorded by the most recent serial_write() call
+    return serial_tx_errors;
 }

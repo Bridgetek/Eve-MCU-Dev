@@ -1,6 +1,8 @@
 /**
  * @file idm2040_21r_input.h
  * @brief Rotary encoder and push-button support for the IDM2040-21R.
+ * @note All functions must be called from foreground code on the same RP2040
+ *       core. This module is not multicore-safe.
  */
 /*
  * ============================================================================
@@ -76,8 +78,9 @@ extern "C" {
  *        their shared GPIO interrupt callback.
  * @return true if initialisation has completed or the inputs are
  *         already initialised.
- * @note Initialise and poll the inputs on the same RP2040 core.
- *       This function configures the default GPIO callback for that core.
+ * @note Call on the core responsible for input handling. This function
+ *       configures that core's default GPIO callback. Do not replace the
+ *       callback or enable these GPIO interrupts on the other core.
  */
 bool idm2040_21r_input_init(void);
 
@@ -87,6 +90,7 @@ bool idm2040_21r_input_init(void);
  *                  right, negative for left, zero for no net movement.
  * @note If data is NULL, the accumulated movement is not cleared.
  *       Returns zero movement if the inputs are not initialised.
+ * @note Call from foreground code on the initialising core.
  */
 void encoder_read(int *data);
 
@@ -97,6 +101,7 @@ void encoder_read(int *data);
  * @note If data is NULL, no event is processed. NONE indicates no change
  *       in debounced state or that the inputs are not initialised.
  *       The initial button state is sampled during setup without an event.
+ * @note Call regularly from foreground code on the initialising core.
  */
 void button_read(int *data);
 
