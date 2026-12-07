@@ -145,9 +145,13 @@ static bool show_set_temperature = false;
 static bool button_pressed = false;
 
 // Touch tag and pen-down/pen-up detection
+// Current touch tag
 static uint8_t tag_val = 0;
+// Previous sampled touch tag
 static uint8_t last_tag_val = 0;
+// Initial touch tag, retained until release
 static uint8_t pen_down_tag = 0;
+// Release tag, retained until processed or a new touch begins
 static uint8_t pen_up_tag = 0;
 
 /* Screen state */
@@ -372,10 +376,12 @@ static bool check_encoder_button_input(void)
 }
 
 /**
- * @brief Process touchscreen input, detect pen-down and pen-up tag
- *        transitions, and process any relevant touch input.
- *
- * @note Touch tags background_tag and inactive_tag are ignored.
+ * @brief Process touchscreen input and update the set temperature
+ *        using the rotary arc tracker.
+ * @details Detects pen-down and pen-up tag transitions before filtering
+ *          background and inactive touch regions.
+ * @note The pen-down tag is retained until release. The pen-up tag is
+ *       retained until processed by the application or a new touch begins.
  */
 static void check_touch_input(void)
 {
@@ -383,11 +389,6 @@ static void check_touch_input(void)
     // Read the current touch tag
     tag_val = EVE_LIB_MemRead8(EVE_REG_TOUCH_TAG);
 
-    // Ignore background and inactive touch regions
-    if (tag_val == background_tag || tag_val == inactive_tag)
-        return;
-
-    /* Check for pen up and pen down tags */
     // Check for pen down
     if ((last_tag_val == 0) && (tag_val != 0))
     {
@@ -405,7 +406,11 @@ static void check_touch_input(void)
     // Set last tag value
     last_tag_val = tag_val;
 
-    /* Perfrom logic for the arc touch tracker */
+    // Ignore background and inactive touch regions
+    if (tag_val == background_tag || tag_val == inactive_tag)
+        return;
+
+    /* Perform logic for the arc touch tracker */
     if(tag_val == arc_touch_tag)
     {
 
@@ -413,6 +418,10 @@ static void check_touch_input(void)
         
         // Read the rotary tracker register
         const uint32_t track_value = EVE_LIB_MemRead32(EVE_REG_TRACKER);
+
+        // Ensure the tracker value belongs to the arc gauge
+        if ((track_value & 0xFFFFu) != arc_touch_tag)
+            return;
 
         // Extract the current touch angle in furmans
         const uint16_t touch_angle = (uint16_t)(track_value >> 16);
