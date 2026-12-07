@@ -1559,7 +1559,8 @@ The API provides a method for accessing the register and preserving any tested f
 
 For example, if a key press was detected and the bit set in the register during the period the application was waiting for a command buffer empty event the API can be queried with `EVE_LIB_GetInterrupt(EVE_INT_CMD_EMPTY)`. The `EVE_INT_TOUCH` bit would be unaffected and the application could later independently test the command for that event.
 
-Interrupt flag management is enabled when the `EVE_MANAGE_INTERRUPTS` macro is defined, usually by setting `EVE_COPRO_METHOD` to `EVE_COPRO_INT`. Enabling interrupt flag management will add one 8-bit storage variable to the compiled project.
+Interrupt flag management is enabled by defining the `EVE_MANAGE_INTERRUPTS` macro, which is automatically defined when `EVE_COPRO_METHOD` is set to `EVE_COPRO_INT`. Enabling interrupt flag management will add one 8-bit storage
+variable to the compiled project.
 
 When interrupt flag management is enabled, all application access to `REG_INT_FLAGS` should be performed through `EVE_LIB_GetInterrupt()`.
 
