@@ -25,6 +25,7 @@ The following example code is available:
 | [racecar](racecar/README.md) | [![racecar](racecar/docs/racecar_tn.png)](racecar/README.md) | A simulated dashboard for a racing car. |
 | [spaced_invaders](spaced_invaders/README.md) | [![spaced_invaders](spaced_invaders/docs/spaced_invaders_tn.png)](spaced_invaders/README.md) | Simulating spaced invaders (8-bit classic game). |
 | [submarine](submarine/README.md) | [![submarine](submarine/docs/submarine_tn.png)](submarine/README.md) | Simulating a submarine view with animated fish and bubbles. |
+| [temperaturedial-idm2040-21r](temperaturedial-idm2040-21r/README.md) | [![temperaturedial-idm2040-21r](temperaturedial-idm2040-21r/docs/temperaturedial-idm2040-21r_tn.png)](temperaturedial-idm2040-21r/README.md) | A temperaturer controller demonstrating rotary dial and push button usage on the IDM2040-21R. |
 | [touchscreentest](touchscreentest/README.md) | [![touchscreentest](touchscreentest/docs/touchscreentest_tn.png)](touchscreentest/README.md) | A utility to test and measure touchscreen inputs. |
 
 ## Example File Structure
