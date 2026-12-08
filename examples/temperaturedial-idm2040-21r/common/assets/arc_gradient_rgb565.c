@@ -1,14 +1,16 @@
 /**
+ * @file arc_gradient_rgb565.c
  * @note Image conversion command:
- *       eab_tools pre82x img_cvt -i assets/arc_gradient.png -o assets/
+ *       eab_tools pre82x img_cvt -i assets/arc_gradient.png -o /assets
  *       -f RGB565 -d FLOYD_STEINBERG_SERPENTINE
- *
+ * 
  * @note Binary-to-C conversion command:
- *       eab_tools bin2c -i assets/arc_gradient_256x256_RGB565.raw -o assets/
+ *       eab_tools bin2c -i assets/arc_gradient_256x256_RGB565.raw -o /assets
  *       -t byte -f hexa -n 30
- *
- * @note Copy the generated C array into common/assets/arc_gradient_rgb565.h
+ * 
+ * @note Copy the generated C array into common/assets/arc_gradient_rgb565.c
  *       for use within the example.
+ */
 /*
  * ============================================================================
  * (C) Copyright,  Bridgetek Pte. Ltd.
@@ -45,11 +47,9 @@
  * ============================================================================
  */
 
-#ifndef _ARC_GRADIENT_RGB565_H
-#define _ARC_GRADIENT_RGB565_H
-
 #include <stdint.h>
 
+// Converted RGB656 bitmap data, aligned to a 4-byte boundary when using GCC
 #ifdef __GNUC__
 const uint8_t arc_gradient_RGB565 [] __attribute__((aligned(4))) =
 #else // __GNUC__
@@ -4428,5 +4428,5 @@ const uint8_t arc_gradient_RGB565 [] =
 0xA3, 0xF0,
 };
 
-
-#endif //_ARC_GRADIENT_RGB565_H
+// Size of the converted RGB565 bitmap data in bytes
+const uint32_t arc_gradient_RGB565_size = sizeof(arc_gradient_RGB565);

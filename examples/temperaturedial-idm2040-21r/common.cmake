@@ -15,6 +15,8 @@ add_executable(${EXAMPLE_PROJECT_NAME}
 add_library(eve_example
         ${EXAMPLE_COMMON}/eve_example.c
         ${EXAMPLE_ASSETS}/eve_assets.c
+        ${EXAMPLE_ASSETS}/arc_gradient_rgb565.c
+        ${EXAMPLE_ASSETS}/custom_font_l8.c
         ${EXAMPLE_IDM2040_21R}/idm2040_21r_input.c
         ${EXAMPLE_IDM2040_21R}/idm2040_21r_serial.c
         ${EXAMPLE_IDM2040_21R}/idm2040_21r_serial_async.c

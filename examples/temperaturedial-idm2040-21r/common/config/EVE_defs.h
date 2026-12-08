@@ -67,7 +67,6 @@
  */
 //@{
 #define EVE_IDM204021R      204021  // IDM2040-21R 
-#define EVE_NO_MODULE       0
 //@}
 
 /**
@@ -76,7 +75,6 @@
  */
 //@{
 #define EVE_DP_IDM21R   21      // IDM204021R (Capacitive)
-#define EVE_NO_PANEL    0
 //@}
 
 /** 

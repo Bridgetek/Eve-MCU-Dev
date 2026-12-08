@@ -63,23 +63,17 @@
 #define MIN(x, y) (((x) < (y)) ? (x) : (y))
 #endif
 
+// Obtain the platform time in milliseconds for timestamped debug output
+#define GET_TIME() ((unsigned long)platform_get_time())
+
+/* CONSTANTS ***********************************************************************/
+
 // Limit the simulator to a single iteration of the main loop
 #if defined(SOFTWARE_SIMULATOR)
 #define LOOP 0
 #else
 #define LOOP 1
 #endif
-
-// Obtain the platform time in milliseconds for timestamped debug output
-#define GET_TIME() ((unsigned long)platform_get_time())
-
-// Set pixel precision to 1/16th of a pixel on EVE1
-#define PIX_PRECISION 16
-
-// Calculate the outer arc radius for a diameter of 90% of the display width
-#define ARC_RADIUS_OUTER ((EVE_DISP_WIDTH * 90u) / 200u)
-
-/* CONSTANTS ***********************************************************************/
 
 /* Temperature configuration */
 
@@ -89,9 +83,15 @@ static const int temperature_max = 30;
 
 /* Screen geometry */
 
+// Set pixel precision to 1/16th of a pixel on EVE1
+#define PIX_PRECISION 16
+
 // Centre of the display
 static const uint16_t centre_x = EVE_DISP_WIDTH / 2;
 static const uint16_t centre_y = EVE_DISP_HEIGHT / 2;
+
+// Calculate the outer arc radius for a diameter of 90% of the display width
+#define ARC_RADIUS_OUTER ((EVE_DISP_WIDTH * 90u) / 200u)
 
 // Inner and outer arc radii
 static const uint16_t arc_radius_outer = ARC_RADIUS_OUTER;
@@ -110,7 +110,7 @@ static const int32_t arc_fill_step = 256;
 // Vertical gap between scrolling numbers
 static const int32_t readout_gap = 24;
 
-/* Touch tags */
+/* Touch */
 
 // Arc tag for touch tracking
 static const uint8_t arc_touch_tag = 10;
@@ -118,6 +118,9 @@ static const uint8_t arc_touch_tag = 10;
 // Background and inactive area tags
 static const uint8_t background_tag = 100;
 static const uint8_t inactive_tag = 255;
+
+// Screen coordinate value when no touch is present
+#define TOUCH_SCREEN_NO_TOUCH 0x80008000u
 
 /* Serial communication */
 
@@ -145,19 +148,15 @@ static bool show_set_temperature = false;
 static bool button_pressed = false;
 
 // Touch tag and pen-down/pen-up detection
-// Current touch tag
 static uint8_t tag_val = 0;
-// Previous sampled touch tag
 static uint8_t last_tag_val = 0;
-// Initial touch tag, retained until release
 static uint8_t pen_down_tag = 0;
-// Release tag, retained until processed or a new touch begins
 static uint8_t pen_up_tag = 0;
 
 /* Screen state */
 
 // Screen update flag
-static bool screen_render = true;
+static bool screen_render = false;
 
 // Normalised current temperature fill and animation target (0 to 65535)
 static uint16_t arc_fill = 0;
@@ -376,24 +375,80 @@ static bool check_encoder_button_input(void)
 }
 
 /**
+ * @brief Configure and enable EVE touch conversion complete interrupts.
+ * @details Configures the active-low EVE INT# signal to indicate the
+ *          completion of a touch sensing cycle.
+ * @note Call after the initial screen has been rendered.
+ *       Requires EVE_MANAGE_INTERRUPTS to be defined.
+ */
+static void touch_interrupt_init(void)
+{
+    EVE_DEBUG_PRINTF("[%lu ms] Initialising EVE touch interrupts...\n",
+                     GET_TIME());
+
+    // Disable the EVE interrupt output during configuration
+    EVE_LIB_MemWrite8(EVE_REG_INT_EN, 0);
+
+    // Enable touch conversion complete interrupts only
+    EVE_LIB_MemWrite8(EVE_REG_INT_MASK, EVE_INT_CONVCOMPLETE);
+
+    // Clear pending touch conversion complete interrupt flags
+    EVE_LIB_GetInterrupt(EVE_INT_CONVCOMPLETE);
+
+    // Enable the EVE INT# output
+    EVE_LIB_MemWrite8(EVE_REG_INT_EN, 1);
+
+    EVE_DEBUG_PRINTF("[%lu ms] EVE touch interrupts enabled.\n",
+                     GET_TIME());
+}
+
+/**
  * @brief Process touchscreen input and update the set temperature
  *        using the rotary arc tracker.
- * @details Detects pen-down and pen-up tag transitions before filtering
- *          background and inactive touch regions.
+ * @details Processes touch input following an EVE touch conversion
+ *          complete interrupt. Screen coordinates are used to determine
+ *          physical contact independently of the touch tag lookup.
+ *          Pen-down and pen-up tag transitions are detected before
+ *          filtering background and inactive touch regions.
  * @note The pen-down tag is retained until release. The pen-up tag is
- *       retained until processed by the application or a new touch begins.
+ *       retained until processed by the application or a new tagged
+ *       touch begins.
+ * @note Rotary tracking requires the initial touch to occur on the arc
+ *       and the current touch tag to remain within the arc region.
  */
 static void check_touch_input(void)
 {
-    /* Check for button presses */
-    // Read the current touch tag
-    tag_val = EVE_LIB_MemRead8(EVE_REG_TOUCH_TAG);
+    // Check for a touch conversion complete interrupt
+    const bool touch_interrupt = (EVE_LIB_Int() == 0) &&
+                                 EVE_LIB_GetInterrupt(EVE_INT_CONVCOMPLETE);
+
+    // Only process touch input following a completed touch conversion
+    if (!touch_interrupt)
+        return;
+
+    // Determine whether physical contact is present independently of the touch tag
+    const bool touching =
+        (EVE_LIB_MemRead32(EVE_REG_TOUCH_SCREEN_XY) != TOUCH_SCREEN_NO_TOUCH);
+
+    // Read the touch tag whilst contact is maintained, otherwise force it to zero
+    // to ensure pen-up detection even if the hardware touch tag has not updated
+    tag_val = touching ? EVE_LIB_MemRead8(EVE_REG_TOUCH_TAG) : 0;
+
+    // Preserve the previous tag whilst contact is maintained but the tag lookup
+    // has not completed, preventing a false pen-up event
+    if (touching && tag_val == 0)
+        return;
+
+    /* Check for pen up and pen down tags */
 
     // Check for pen down
     if ((last_tag_val == 0) && (tag_val != 0))
     {
         pen_down_tag = tag_val;
         pen_up_tag = 0;
+
+        EVE_DEBUG_PRINTF("[%lu ms] Valid touch detected, tag: %u.\n",
+                         GET_TIME(), (unsigned int)pen_down_tag);
     }
 
     // Check for pen up
@@ -401,6 +456,9 @@ static void check_touch_input(void)
     {
         pen_up_tag = last_tag_val;
         pen_down_tag = 0;
+
+        EVE_DEBUG_PRINTF("[%lu ms] Touch released, tag: %u.\n",
+                         GET_TIME(), (unsigned int)pen_up_tag);
     }
 
     // Set last tag value
@@ -411,11 +469,10 @@ static void check_touch_input(void)
         return;
 
     /* Perform logic for the arc touch tracker */
-    if(tag_val == arc_touch_tag)
-    {
 
-        EVE_DEBUG_PRINTF("[%lu ms] Valid arc touch detected.\n", GET_TIME());
-        
+    // Only process touch interactions initiated on and currently within the arc
+    if ((pen_down_tag == arc_touch_tag) && (tag_val == arc_touch_tag))
+    {
         // Read the rotary tracker register
         const uint32_t track_value = EVE_LIB_MemRead32(EVE_REG_TRACKER);
 
@@ -439,10 +496,14 @@ static void check_touch_input(void)
             (int)(((uint32_t)arc_offset * (temperature_max - temperature_min) +
                    (arc_range / 2u)) / arc_range);
 
-        // Update the set temperature
-        update_set_temperature(value);
+        // Update the set temperature when the calculated value changes
+        if (value != temperature_set)
+        {
+            update_set_temperature(value);
 
-        EVE_DEBUG_PRINTF("[%lu ms] Touch input processed.\n", GET_TIME());
+            EVE_DEBUG_PRINTF("[%lu ms] Arc tracker updated set temperature, tag: %u, value: %d.\n",
+                             GET_TIME(), (unsigned int)arc_touch_tag, value);
+        }
     }
 }
 
@@ -1220,11 +1281,10 @@ static bool generate_static_screen_contents(uint32_t ram_g_start)
     // End drawing
     EVE_END();
 
-    // Add a touch tracker to the arc gauge
+    // Add a touch tracker for the arc gauge
     add_arc_tracker();
 
     // Add labels
-
     // Set colour and alpha
     EVE_COLOR_RGB(255, 255, 255); // White
     EVE_COLOR_A(255); 
@@ -1371,13 +1431,19 @@ static void eve_display(void)
     readout_position = (temperature_current - temperature_min) *
                        (custom_font_asset.Height + readout_gap);
 
+    // Render the initial screen, including touch tags and rotary tracker.
+    render_screen_update();
+
+    // Configure and enable touchscreen interrupts
+    touch_interrupt_init();
+
     do
     {
         // Check for touches on the screen
         check_touch_input();
 
-        // Read rotary encoder and button inputs and queue the
-        // set temperature for transmission when confirmed
+        // Read rotary encoder and button inputs and queue the set
+        // temperature for transmission when confirmed via button release
         if (check_encoder_button_input())
             send_set_temperature();
 

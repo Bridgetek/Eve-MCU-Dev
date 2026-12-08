@@ -12,6 +12,8 @@ The example utilises the `touch` and `trig_furman` snippets from the [snippets](
 
 Support is included for the IDM2040-21R's integrated rotary dial and push-button, alongside touchscreen input. The desired temperature can be adjusted using either the touchscreen or the rotary dial and confirmed using the push-button. Once confirmed, the arc gauge and numerical readout animate towards the selected temperature.
 
+Touchscreen input utilises the EVE INT# signal and the touch conversion complete interrupt to process touch input following completed touch sensing cycles. This reduces unnecessary SPI register reads whilst supporting continuous rotary tracking and reliable touch release detection.
+
 Techniques demonstrated in the [colourpicker](../colourpicker) example are utilised to read colour values directly from the RGB565 gradient bitmap used to render the arc gauge. This allows the colour of the numerical temperature readout to dynamically reflect the corresponding colour of the arc gauge.
 
 Static screen content is generated once and stored in `RAM_G` for reuse in subsequent display lists using the `CMD_APPEND` co-processor command. This reduces the number of commands required to render each screen update and improves rendering efficiency.
@@ -60,8 +62,9 @@ The example program in the common code is then called.
 The `common` directory contains the example application and is organised into subdirectories for asset handling, IDM2040-21R peripheral support and EVE configuration.
 
 - [`common/`](common/) - Main application source and header files.
-- [`common/assets/`](common/assets/) - Converted image and font data, asset properties and RAM_G allocation and loading routines.
-- [`common/idm2040_21r/`](common/idm2040_21r/) - Module-specific rotary encoder, push-button, UART and RS485 communication support, including a asynchronous serial communication layer.
+- [`common/assets/`](common/assets/) - Converted image and font data stored in separate C source files, asset properties, and RAM_G
+  allocation and loading routines.
+- [`common/idm2040_21r/`](common/idm2040_21r/) - Module-specific rotary encoder, push-button, UART and RS485 communication support, including an asynchronous serial communication layer.
 - [`common/config/`](common/config/) - Example-specific EVE configuration and definition headers.
 
 The `common.cmake` file defines the source files and include directories for this structure, using `EXAMPLE_ASSETS`, `EXAMPLE_CONFIG` and `EXAMPLE_IDM2040_21R` for the additional subdirectories.
@@ -73,19 +76,19 @@ The separate `assets` directory at the example root contains the source image an
 | File/Folder | Description |
 | --- | --- |
 | [README.md](README.md) | This file |
-| [common/eve_example.c](common/eve_example.c) | Example application source code and user interface rendering routines |
+| [common/eve_example.c](common/eve_example.c) | Example application source code, EVE interrupt-based touchscreen handling and user interface rendering routines |
 | [common/eve_example.h](common/eve_example.h) | Example application header and required library includes |
 | [common/assets/eve_assets.c](common/assets/eve_assets.c) | Asset properties, RAM_G allocation and asset loading routines |
 | [common/assets/eve_assets.h](common/assets/eve_assets.h) | Asset structure definitions, declarations and asset loading function prototype |
-| [common/assets/arc_gradient_rgb565.h](common/assets/arc_gradient_rgb565.h) | Converted RGB565 gradient bitmap data |
-| [common/assets/custom_font_l8.h](common/assets/custom_font_l8.h) | Converted L8 font data |
+| [common/assets/arc_gradient_rgb565.c](common/assets/arc_gradient_rgb565.c) | Converted RGB565 gradient bitmap data and size definition |
+| [common/assets/custom_font_l8.c](common/assets/custom_font_l8.c) | Converted L8 font data and size definition |
 | [common/idm2040_21r/idm2040_21r_input.c](common/idm2040_21r/idm2040_21r_input.c) | Rotary dial and push-button input handling routines |
 | [common/idm2040_21r/idm2040_21r_input.h](common/idm2040_21r/idm2040_21r_input.h) | Input configuration, event definitions and function prototypes |
 | [common/idm2040_21r/idm2040_21r_serial.c](common/idm2040_21r/idm2040_21r_serial.c) | Interrupt-driven UART and RS485 communication routines |
 | [common/idm2040_21r/idm2040_21r_serial.h](common/idm2040_21r/idm2040_21r_serial.h) | Serial interface definitions, receive error flags and function prototypes |
 | [common/idm2040_21r/idm2040_21r_serial_async.c](common/idm2040_21r/idm2040_21r_serial_async.c) | Core 1 serial communication processing and inter-core queue management |
 | [common/idm2040_21r/idm2040_21r_serial_async.h](common/idm2040_21r/idm2040_21r_serial_async.h) | Asynchronous serial interface, communication event definitions and function prototypes |
-| [common/config/EVE_config.h](common/config/EVE_config.h) | Custom EVE configuration header for the example |
+| [common/config/EVE_config.h](common/config/EVE_config.h) | Custom EVE configuration header, including EVE interrupt flag management configuration |
 | [common/config/EVE_defs.h](common/config/EVE_defs.h) | Custom EVE configuration definitions for the example |
 | [snippets/touch.c](../snippets/touch.c) | Calibration and touch detection routines |
 | [snippets/maths/trig_furman.c](../snippets/maths/trig_furman.c) | Trigonometric maths routines |
@@ -171,15 +174,47 @@ The `idm2040_21r_input_init()` function configures the GPIO pins and interrupts 
 
 The `idm2040_21r_serial_async_init()` function then initialises the inter-core communication queues and launches Core 1. Core 1 configures the UART and RS485 serial interfaces using the specified baud rates and reports the initialisation result to Core 0. Touchscreen calibration is completed before Core 1 is launched, as the calibration storage routines may perform flash erase and programming operations.
 
-Once the preceding steps are complete, the `eve_display()` function generates the static screen content and enters the main application loop on Core 0. Each iteration of the loop handles user inputs, queues the confirmed temperature setting for serial transmission using `send_set_temperature()`, processes serial communication events using `process_serial_events()`, and updates the arc gauge and animated temperature readout. A new display list is generated when a screen update is required.
+Once the preceding steps are complete, the `eve_display()` function generates the static screen content via `generate_static_screen_contents()`, renders the initial screen and configures the EVE touch interrupts using `touch_interrupt_init()` before entering the main application loop on Core 0.
 
-Serial transmission and RS485 local echo verification are handled by Core 1, allowing the main application loop to continue without waiting for these operations to complete.
+Each iteration of the main application loop performs the following operations:
 
-Throughout the initialisation process, timestamped debug messages are provided using the `platform_time` snippet.
+- `check_touch_input()` - Processes touch conversion complete interrupts, detects pen-down and pen-up events, and updates the set temperature using the rotary arc tracker.
+- `check_encoder_button_input()` - Processes rotary encoder movement and push-button events, updating or confirming the set temperature.
+- `send_set_temperature()` - Queues the selected temperature for serial transmission when confirmed by releasing the push-button.
+- `process_serial_events()` - Processes serial communication events received from Core 1, including transmission results and receive errors.
+- `animate_arc_fill()` - Animates the arc fill towards the current temperature.
+- `update_temperature_readout()` - Updates the scrolling temperature readout according to the selected display mode.
+- `render_screen_update()` - Generates and renders a new display list when a screen update is required.
+
+All application processing and EVE communications are performed on Core 0. Serial transmission, interrupt-driven reception, RS485 transceiver direction control and local echo verification are handled by Core 1, allowing the main application loop to continue without waiting for serial operations to complete.
+
+Throughout the initialisation process, debug messages are generated using the macros provided by `EVE_debug.h`, with timestamps obtained using the `platform_time` snippet.
+
+#### Touchscreen Input
+
+The example utilises the active-low EVE INT# signal and the `EVE_INT_CONVCOMPLETE` interrupt to process touchscreen input on Core 0. Interrupt flag management is enabled through `EVE_MANAGE_INTERRUPTS` in `EVE_config.h`, independently of the `EVE_COPRO_INT` method.
+
+The `touch_interrupt_init()` function configures and enables touch conversion complete interrupts after the initial screen has been rendered.
+
+The `check_touch_input()` function handles interrupt detection, pen-down and pen-up events, and rotary tracking using:
+
+- `EVE_LIB_Int()` - Checks the INT# signal.
+- `EVE_LIB_GetInterrupt()` - Retrieves and clears the conversion complete interrupt flag.
+- `REG_TOUCH_SCREEN_XY` - Determines whether physical contact is present.
+- `REG_TOUCH_TAG` - Identifies the touched region.
+- `REG_TRACKER` - Provides the rotary tracker angle.
+
+Physical contact is checked independently of the touch tag to ensure correct pen-up detection, accounting for the asynchronous operation of touch sensing and tag lookup.
+
+Rotary tracking requires the initial touch to occur within the arc touch region. Temperature adjustment is performed whilst contact remains within this region and the tracker angle is within the permitted arc range.
+
+Touch registers are only read following a conversion complete interrupt, avoiding continuous polling and reducing unnecessary SPI transactions.
 
 ### `eve_assets.c`
 
 This file provides routines for defining the properties of the image and font assets used in the example, allocating bitmap handles and loading the asset data into EVE RAM_G.
+
+The converted RGB565 gradient bitmap and L8 font data are stored in separate C source files, alongside their respective size definitions. The asset data and sizes are accessed through external declarations in `eve_assets.c`, removing the requirement for individual asset header files.
 
 The `eve_load_assets()` function manages the RAM_G allocation and loads the image and font assets required by the example.
 
@@ -221,7 +256,7 @@ The serial communication routines can be used independently of the asynchronous 
 
 This file provides the asynchronous serial communication layer used to separate the main application running on Core 0 from the UART and RS485 communication processing running on Core 1. Multicore-safe queues provided by the Pico SDK are used to transfer transmission requests and serial communication events between the two cores.
 
-Core 0 handles the EVE communications, display rendering, rotary encoder and push-button inputs, touchscreen inputs and application temperature management. Core 1 handles serial transmission, interrupt-driven reception, RS485 transceiver direction control, local echo verification and serial error reporting.
+Core 0 handles the EVE communications, display rendering, rotary encoder and push-button inputs, EVE interrupt-based touchscreen input and application temperature management. Core 1 handles serial transmission, interrupt-driven reception, RS485 transceiver direction control, local echo verification and serial error reporting.
 
 The following functions are provided for use within the main application:
 

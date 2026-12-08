@@ -51,10 +51,6 @@
 /* Include platform time functions */
 #include <platform/platform_time.h> // Used in debug prints
 
-/* Include generated image and font assets */
-#include "arc_gradient_rgb565.h"
-#include "custom_font_l8.h"
-
 /* MACROS **************************************************************************/
 
 // Legacy font metrics block size in bytes
@@ -65,6 +61,16 @@
 
 // Obtain the platform time in milliseconds for timestamped debug output
 #define GET_TIME() ((unsigned long)platform_get_time())
+
+/* CONSTANTS ***********************************************************************/
+
+// Converted RGB565 gradient bitmap data
+extern const uint8_t arc_gradient_RGB565[];
+extern const uint32_t arc_gradient_RGB565_size;
+
+// Converted L8 font data
+extern const uint8_t custom_font_100_L8[];
+extern const uint32_t custom_font_100_L8_size;
 
 /* GLOBAL VARIABLES ****************************************************************/
 
@@ -81,7 +87,7 @@ static void eve_asset_properties(void)
     // Images
     gradient_bitmap_asset.Name = "arc_gradient_RGB565";
     gradient_bitmap_asset.Array_Ptr = arc_gradient_RGB565;
-    gradient_bitmap_asset.Size = (uint32_t)sizeof(arc_gradient_RGB565);
+    gradient_bitmap_asset.Size = arc_gradient_RGB565_size;
     gradient_bitmap_asset.Format = EVE_FORMAT_RGB565;
     gradient_bitmap_asset.Width = 256;
     gradient_bitmap_asset.Height = 256;
@@ -90,7 +96,7 @@ static void eve_asset_properties(void)
     // Fonts
     custom_font_asset.Name = "custom_font_100_L8";
     custom_font_asset.Array_Ptr = custom_font_100_L8;
-    custom_font_asset.Size = (uint32_t)sizeof(custom_font_100_L8);
+    custom_font_asset.Size = custom_font_100_L8_size;
     custom_font_asset.Format = EVE_FORMAT_L8;
     custom_font_asset.Width = 48;
     custom_font_asset.Height = 77;

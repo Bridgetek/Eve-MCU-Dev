@@ -1,11 +1,11 @@
 /**
- * @file custom_font_l8.h
+ * @file custom_font_l8.c
  * @note Font conversion command:
  *       eab_tools pre82x font -f legacy -i "assets/Font.ttf"
  *       -s 100 -D 72 -d 0 -c setfont -l 48 -E L8 -u assets/nums.txt
  *       -o assets/ -p
  *
- * @note Copy the generated C array into common/assets/custom_font_l8.h
+ * @note Copy the generated C array into common/assets/custom_font_l8.c
  *       for use within the example.
  */
 /*
@@ -44,15 +44,13 @@
  * ============================================================================
  */
 
-#ifndef _CUSTOM_FONT_L8_H
-#define _CUSTOM_FONT_L8_H
-
 #include <stdint.h>
 
+// Converted L8 font data, aligned to a 4-byte boundary when using GCC
 #ifdef __GNUC__
-const uint8_t custom_font_100_L8 [] __attribute__((aligned(4))) =
+const uint8_t custom_font_100_L8[] __attribute__((aligned(4))) =
 #else // __GNUC__
-const uint8_t custom_font_100_L8 [] =
+const uint8_t custom_font_100_L8[] =
 #endif // __GNUC__
 /*
 /*10 characters have been converted */
@@ -1236,4 +1234,5 @@ const uint8_t custom_font_100_L8 [] =
 /*Bitmap Raw Data end ---*/
 }; 
 
-#endif // _CUSTOM_FONT_L8_H
+// Size of the converted L8 font data in bytes
+const uint32_t custom_font_100_L8_size = sizeof(custom_font_100_L8);

@@ -157,4 +157,11 @@
 #endif
 //@}
 
+
+/**
+ * @brief Enable EVE interrupt flag management for touchscreen input
+ *        independently of the EVE_COPRO_INT co-processor method.
+ */
+#define EVE_MANAGE_INTERRUPTS
+
 #endif /* _EVE_CONFIG_H */
