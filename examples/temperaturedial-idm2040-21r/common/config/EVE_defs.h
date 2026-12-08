@@ -105,14 +105,8 @@
  *      EVE_COPRO_CMDB_WRITE setting and will be ignored.
  */
 //@{
-// Use REG_CMDB_WRITE to add data to the co-processor command buffer.
-// Supported on EVE2 onwards.
-#define EVE_COPRO_CMDB_WRITE     0
-// Write directly to the co-processor circular buffer and update REG_CMD_WRITE.
+// Use REG_CMDB_WRITE to add data to the co-processor command buffer..
 #define EVE_COPRO_CMD_WRITE      1
-// Use the INT# line to detect completion of the co-processor command list.
-// Uses the EVE_COPRO_CMD_WRITE method.
-#define EVE_COPRO_INT            3
 //@}
 
 #endif /* _EVE_DEFS_H */
