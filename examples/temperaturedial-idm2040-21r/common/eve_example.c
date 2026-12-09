@@ -1330,8 +1330,6 @@ static bool generate_static_screen_contents(uint32_t ram_g_start)
                      (unsigned long)(static_screen_location + static_screen_size),
                      (unsigned long)static_screen_size);
 
-    EVE_DEBUG_PRINTF("[%lu ms] Done.\n", GET_TIME());
-
     return true;
 }
 

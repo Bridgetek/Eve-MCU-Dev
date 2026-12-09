@@ -174,8 +174,6 @@ uint32_t eve_load_assets(uint32_t start_addr)
     EVE_LIB_MemWrite32(custom_font_asset.RAM_G_Start + FONT_METRICS_SOURCE_OFFSET,
                        (uint32_t)custom_font_asset.Source);
 
-    EVE_DEBUG_PRINTF("[%lu ms] Done.\n", GET_TIME());
-
     /* Return the next available aligned RAM_G address */
     return (custom_font_asset.RAM_G_End + 3u) & ~3u;
 }
