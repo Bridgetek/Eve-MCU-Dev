@@ -1297,11 +1297,13 @@ static void update_readout_macros(const EVE_ASSET_PROPS *font)
 static void add_readout_number(const EVE_ASSET_PROPS *font,
                                int value, uint8_t macro)
 {
-    // Access the ASCII-indexed character width table in the legacy font metrics
+    // Access the ASCII-indexed character widths stored in the first
+    // 128 bytes of the converted legacy font data, avoiding the need
+    // to read font metrics back from EVE
     const uint8_t *widths = font->Array_Ptr;
 
-    // Extract the units and tens digits and convert them to ASCII character codes
-    // for character width lookup and bitmap cell selection
+    // Convert the units and tens digits to ASCII codes for indexing
+    // the legacy font metrics width table and selecting the bitmap cells
     const uint8_t units = '0' + (value % 10);
     const uint8_t tens = '0' + (value / 10);
 

@@ -84,12 +84,12 @@ The separate `assets` directory at the example root contains the source image an
 | [common/assets/eve_assets.h](common/assets/eve_assets.h) | Asset structure definitions, declarations and asset loading function prototype |
 | [common/assets/arc_gradient_rgb565.c](common/assets/arc_gradient_rgb565.c) | Converted RGB565 gradient bitmap data and size definition |
 | [common/assets/custom_font_l8.c](common/assets/custom_font_l8.c) | Converted L8 font data and size definition |
-| [common/idm2040_21r/idm2040_21r_input.c](common/idm2040_21r/idm2040_21r_input.c) | Rotary dial and push-button input handling routines |
-| [common/idm2040_21r/idm2040_21r_input.h](common/idm2040_21r/idm2040_21r_input.h) | Input configuration, event definitions and function prototypes |
-| [common/idm2040_21r/idm2040_21r_serial.c](common/idm2040_21r/idm2040_21r_serial.c) | Interrupt-driven UART and RS485 communication routines |
-| [common/idm2040_21r/idm2040_21r_serial.h](common/idm2040_21r/idm2040_21r_serial.h) | Serial interface definitions, receive error flags and function prototypes |
-| [common/idm2040_21r/idm2040_21r_serial_async.c](common/idm2040_21r/idm2040_21r_serial_async.c) | Core 1 serial communication processing and inter-core queue management |
-| [common/idm2040_21r/idm2040_21r_serial_async.h](common/idm2040_21r/idm2040_21r_serial_async.h) | Asynchronous serial interface, communication event definitions and function prototypes |
+| [common/idm2040-21r/idm2040_21r_input.c](common/idm2040-21r/idm2040_21r_input.c) | Rotary dial and push-button input handling routines |
+| [common/idm2040-21r/idm2040_21r_input.h](common/idm2040-21r/idm2040_21r_input.h) | Input configuration, event definitions and function prototypes |
+| [common/idm2040-21r/idm2040_21r_serial.c](common/idm2040-21r/idm2040_21r_serial.c) | Interrupt-driven UART and RS485 communication routines |
+| [common/idm2040-21r/idm2040_21r_serial.h](common/idm2040-21r/idm2040_21r_serial.h) | Serial interface definitions, receive error flags and function prototypes |
+| [common/idm2040-21r/idm2040_21r_serial_async.c](common/idm2040-21r/idm2040_21r_serial_async.c) | Core 1 serial communication processing and inter-core queue management |
+| [common/idm2040-21r/idm2040_21r_serial_async.h](common/idm2040-21r/idm2040_21r_serial_async.h) | Asynchronous serial interface, communication event definitions and function prototypes |
 | [common/config/EVE_config.h](common/config/EVE_config.h) | Custom EVE configuration header, including EVE interrupt flag management configuration |
 | [common/config/EVE_defs.h](common/config/EVE_defs.h) | Custom EVE configuration definitions for the example |
 | [snippets/touch.c](../snippets/touch.c) | Calibration and touch detection routines |
@@ -227,7 +227,7 @@ The example uses two techniques to minimise SPI traffic during graphical updates
 
 The `get_readout_lower_temperature()` function selects the lower of the two consecutive temperatures included in the display list. When a number is centred and scrolling towards a lower temperature, the preceding pair is selected so the incoming number is available. At the maximum temperature, the final valid pair is retained.
 
-The `add_readout_number()` function supports legacy EVE font conversions, using the ASCII-indexed character widths provided by the font asset properties and the corresponding bitmap cells to draw each digit. Bitmap transforms position the digits so each value is centred independently, including transitions between single-digit and double-digit numbers (e.g. 9 to 10). The tens digit is omitted for values below 10. The two values scroll together, allowing portions of both consecutive numbers to be visible simultaneously within the clipped readout area.
+The `add_readout_number()` function supports legacy EVE font conversions, obtaining individual character widths from the ASCII-indexed width table contained within the first 128 bytes of the font metrics block. The font asset properties provide direct access to the original converted font data stored in the RP2040's flash memory, allowing character widths to be retrieved without additional SPI transactions with EVE. The combined character width is used to calculate the horizontal offset applied through bitmap transforms, ensuring each numerical value is centred independently, including transitions between single-digit and double-digit values (e.g. 9 to 10). The tens digit is omitted for values below 10. The two consecutive values scroll together within the clipped readout area. 
 
 The `PIX_PRECISION` (16) and `BITMAP_TRANSFORM_PRECISION` (256) constants represent the fixed-point precision used for vertex coordinates and bitmap transforms respectively. These are also used when scaling the arc gradient and calculating the corresponding colour sample location.
 
@@ -267,7 +267,7 @@ The following functions are provided for use within the application:
 
 In this example, the rotary encoder is used to adjust the set temperature, whilst the push-button is used to confirm the selected temperature.
 
-**Note:** Rotary encoder and push-button debug messages are issued on Core 1. As both cores execute independently, these messages may appear out of chronological order relative to debug messages issued on Core 0.
+> **Note:** Rotary encoder and push-button debug messages are issued on Core 0, alongside the main application and rendering debug messages.
 
 ### `idm2040_21r_serial.c`
 
@@ -315,6 +315,8 @@ Received data is not used by the current application, but the receive event hand
 
 The asynchronous serial communication layer utilises the `pico_multicore` and `pico_util` libraries provided by the Pico SDK.
 
+> **Note:** Serial communication processing is performed on Core 1, whilst serial communication events are processed and their associated debug messages are issued on Core 0.
+
 ### `touch.c`
 
 This snippet is used to display the touchscreen calibration screen and prompt the user to touch the screen at the required positions to generate an accurate transformation matrix. This matrix is used to translate raw touch inputs into precise screen coordinates.
@@ -333,4 +335,4 @@ This snippet provides functions to perform trigonometry using angles in furmans 
 
 This snippet provides a platform-independent interface for obtaining the elapsed time in milliseconds using the `platform_get_time()` function. Platform-specific implementations allow the same application code to be used across different host platforms without requiring changes to the timing routines.
 
-In this example, the function is used to provide timestamps for debug messages, allowing users to monitor the initialisation sequence and application events. It is also used to limit the frequency of `REG_FRAMES` reads whilst animations or display updates are pending.
+In this example, the function is used to provide timestamps for debug messages, allowing users to monitor the initialisation sequence and application events. It is also used to limit the frequency of `REG_FRAMES` reads during standalone numerical readout scrolling, preventing unnecessary SPI transactions whilst controlling the animation speed.
