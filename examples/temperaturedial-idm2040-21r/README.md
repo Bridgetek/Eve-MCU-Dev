@@ -66,7 +66,7 @@ The `common` directory contains the example application and is organised into su
 - [`common/`](common/) - Main application source and header files.
 - [`common/assets/`](common/assets/) - Converted image and font data stored in separate C source files, asset properties, and RAM_G
   allocation and loading routines.
-- [`common/idm2040_21r/`](common/idm2040_21r/) - Module-specific rotary encoder, push-button, UART and RS485 communication support, including an asynchronous serial communication layer.
+- [`common/idm2040-21r/`](common/idm2040-21r/) - Module-specific rotary encoder, push-button, UART and RS485 communication support, including an asynchronous serial communication layer.
 - [`common/config/`](common/config/) - Example-specific EVE configuration and definition headers.
 
 The `common.cmake` file defines the source files and include directories for this structure, using `EXAMPLE_ASSETS`, `EXAMPLE_CONFIG` and `EXAMPLE_IDM2040_21R` for the additional subdirectories.
@@ -117,6 +117,26 @@ SDK and EVE libraries.
 
 It also configures the application build definitions and generates the
 output files required for programming the module.
+
+#### Debug Output
+
+Debug output is controlled by the `EVE_DEBUG_LEVEL` compile definition in `pico/CMakeLists.txt`, which is set to 0 by default:
+
+```cmake
+add_compile_definitions(EVE_DEBUG_LEVEL=0)
+```
+
+The debug macros provided by `EVE_debug.h` support the following levels:
+
+| Debug level | Output |
+| --- | --- |
+| `0` | Error messages only (`EVE_DEBUG_ERROR`). |
+| `1` | Error and standard debug messages (`EVE_DEBUG_PRINTF`). |
+| `2` or higher | Error, standard debug and verbose informational messages (`EVE_DEBUG_INFO`). |
+
+When `EVE_DEBUG_LEVEL` is set to 0, standard debug and verbose informational messages are mapped to `((void)0)` by `EVE_debug.h`, eliminating their associated processing and output overhead.
+
+When set to 1 or higher, the example waits for a serial terminal to open the USB Virtual COM port before proceeding with application initialisation. Setting the debug level to 0 allows the example to start immediately without requiring a terminal connection.
 
 ### `eve_example.c`
 
