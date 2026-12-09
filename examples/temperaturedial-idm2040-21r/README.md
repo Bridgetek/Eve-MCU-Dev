@@ -8,15 +8,17 @@ The `temperaturedial-idm2040-21r` example demonstrates a simple temperature cont
 
 **Note: This example is specifically designed for the IDM2040-21R and does not support any other EVE modules.**
 
-The example utilises the `touch` and `trig_furman` snippets from the [snippets](../snippets) directory to perform drawing and provide application functionality. The `platform_time` snippet is used to provide timestamps for debug messages.
+The example utilises the `touch` and `trig_furman` snippets from the [snippets](../snippets) directory to perform drawing and provide application functionality. The `platform_time` snippet is used to provide timestamps for debug messages and limit the frequency of display frame counter reads.
 
-Support is included for the IDM2040-21R's integrated rotary dial and push-button, alongside touchscreen input. The desired temperature can be adjusted using either the touchscreen or the rotary dial and confirmed using the push-button. Once confirmed, the arc gauge and numerical readout animate towards the selected temperature.
+Support is included for the IDM2040-21R's integrated rotary dial and push-button, alongside touchscreen input. The desired temperature can be adjusted using either the touchscreen or the rotary dial and confirmed using the push-button. The arc indicator represents the set temperature, whilst the arc fill represents the current temperature. The numerical readout scrolls towards the set temperature during adjustment and displays it in green whilst the push-button is pressed. Releasing the push-button confirms the selection, sets the simulated current temperature to the confirmed value and animates the arc fill towards it.
 
 Touchscreen input utilises the EVE INT# signal and the touch conversion complete interrupt to process touch input following completed touch sensing cycles. This reduces unnecessary SPI register reads whilst supporting continuous rotary tracking and reliable touch release detection.
 
 Techniques demonstrated in the [colourpicker](../colourpicker) example are utilised to read colour values directly from the RGB565 gradient bitmap used to render the arc gauge. This allows the colour of the numerical temperature readout to dynamically reflect the corresponding colour of the arc gauge.
 
-Static screen content is generated once and stored in `RAM_G` for reuse in subsequent display lists using the `CMD_APPEND` co-processor command. This reduces the number of commands required to render each screen update and improves rendering efficiency.
+Static screen content is generated once and stored in `RAM_G` for reuse in subsequent display lists using the `CMD_APPEND` co-processor command. The scrolling temperature readout uses the `MACRO` display list instruction and the `REG_MACRO_0` and `REG_MACRO_1` registers to update the positions of adjacent numerical values without regenerating the display list for every scroll step.
+
+The application is organised to update the screen only when required by touchscreen, rotary encoder or push-button input, or whilst an animation is in progress. SPI transactions with EVE are minimised wherever possible by reusing static display list content, updating macro registers instead of regenerating the display list where appropriate, and avoiding unnecessary register reads. Full screen renders use the frame synchronisation provided by `CMD_SWAP`, whilst the display frame counter (`REG_FRAMES`) is used to prevent the standalone readout animation from progressing too quickly.
 
 The example utilises both cores of the RP2040. Core 0 handles EVE communications, display rendering, user input and application logic, whilst Core 1 handles interrupt-driven UART and RS485 communications. Inter-core queues allow serial transmission and local echo verification to be performed independently of the graphical application.
 
@@ -139,10 +141,6 @@ void eve_example(void)
         return;
     }
 
-    // Load the display assets and allocate the static screen location
-    EVE_DEBUG_PRINTF("[%lu ms] Loading example assets into RAM_G...\n", GET_TIME());
-    static_screen_location = eve_load_assets(0);
-
     // Initialise the rotary encoder and push-button
     EVE_DEBUG_PRINTF("[%lu ms] Initialising IDM2040-21R inputs...\n", GET_TIME());
     if (!idm2040_21r_input_init())
@@ -159,7 +157,7 @@ void eve_example(void)
         return;
     }
 
-    // Start example code
+    // Start the application loop
     EVE_DEBUG_PRINTF("[%lu ms] Starting demo:\n", GET_TIME());
     eve_display();
 }
@@ -168,13 +166,13 @@ The call to `EVE_Init()` sets up the EVE environment on the platform. This initi
 
 Next, the function `eve_calibrate()` is called to configure the touchscreen calibration, displaying the three-point calibration screen where required (see `touch.c`).
 
-The `eve_load_assets()` function is then called to load the RGB565 gradient bitmap and L8 bitmap font into EVE RAM_G. The function also returns the next available RAM_G address, which is used to store the static screen display list content.
-
 The `idm2040_21r_input_init()` function configures the GPIO pins and interrupts required to support the IDM2040-21R's integrated rotary dial and push-button.
 
 The `idm2040_21r_serial_async_init()` function then initialises the inter-core communication queues and launches Core 1. Core 1 configures the UART and RS485 serial interfaces using the specified baud rates and reports the initialisation result to Core 0. Touchscreen calibration is completed before Core 1 is launched, as the calibration storage routines may perform flash erase and programming operations.
 
-Once the preceding steps are complete, the `eve_display()` function generates the static screen content via `generate_static_screen_contents()`, renders the initial screen and configures the EVE touch interrupts using `touch_interrupt_init()` before entering the main application loop on Core 0.
+Once the hardware initialisation steps are complete, the `eve_display()` function calls `eve_load_assets(0)` to load the RGB565 gradient bitmap and L8 bitmap font into EVE RAM_G. The returned address identifies the next available RAM_G location for the static screen content.
+
+The function then generates the static screen content via `generate_static_screen_contents()` and initialises the arc fill and readout positions from the current temperature. The initial graphical state is reported through a debug message. The first screen is rendered explicitly using `render_screen_update()` before enabling EVE touch interrupts using `touch_interrupt_init()`. The initial display frame counter and polling timestamp are then recorded before entering the main application loop on Core 0. The render flags are initially false.
 
 Each iteration of the main application loop performs the following operations:
 
@@ -182,9 +180,11 @@ Each iteration of the main application loop performs the following operations:
 - `check_encoder_button_input()` - Processes rotary encoder movement and push-button events, updating or confirming the set temperature.
 - `send_set_temperature()` - Queues the selected temperature for serial transmission when confirmed by releasing the push-button.
 - `process_serial_events()` - Processes serial communication events received from Core 1, including transmission results and receive errors.
-- `animate_arc_fill()` - Animates the arc fill towards the current temperature.
-- `update_temperature_readout()` - Updates the scrolling temperature readout according to the selected display mode.
-- `render_screen_update()` - Generates and renders a new display list when a screen update is required.
+- `animate_arc_fill()` - Advances the arc fill towards the current temperature.
+- `readout_animation_active()` - Determines whether the numerical readout requires further scrolling to reach the target temperature.
+- `update_temperature_readout()` - Advances the scrolling temperature readout towards the target temperature according to the selected display mode.
+- `render_screen_update()` - Generates and renders a new display list when a full screen update is required.
+- `update_readout_macros()` - Updates the positions of the two consecutive temperature values used in the scrolling readout, writing a `VERTEX2F` instruction to each macro register when the scroll position changes and a full screen update is not required.
 
 All application processing and EVE communications are performed on Core 0. Serial transmission, interrupt-driven reception, RS485 transceiver direction control and local echo verification are handled by Core 1, allowing the main application loop to continue without waiting for serial operations to complete.
 
@@ -194,7 +194,7 @@ Throughout the initialisation process, debug messages are generated using the ma
 
 The example utilises the active-low EVE INT# signal and the `EVE_INT_CONVCOMPLETE` interrupt to process touchscreen input on Core 0. Interrupt flag management is enabled through `EVE_MANAGE_INTERRUPTS` in `EVE_config.h`, independently of the `EVE_COPRO_INT` method.
 
-The `touch_interrupt_init()` function configures and enables touch conversion complete interrupts after the initial screen has been rendered.
+The initial screen render establishes the touch tags and rotary tracker before `touch_interrupt_init()` configures and enables touch conversion complete interrupts. This ensures that the application screen is available before touchscreen input is processed.
 
 The `check_touch_input()` function handles interrupt detection, pen-down and pen-up events, and rotary tracking using:
 
@@ -204,11 +204,46 @@ The `check_touch_input()` function handles interrupt detection, pen-down and pen
 - `REG_TOUCH_TAG` - Identifies the touched region.
 - `REG_TRACKER` - Provides the rotary tracker angle.
 
-Physical contact is checked independently of the touch tag to ensure correct pen-up detection, accounting for the asynchronous operation of touch sensing and tag lookup.
+EVE determines the touch tag by looking up the current touch coordinates in the screen's tag buffer. As this lookup takes a full display frame and touch coordinates are updated continuously, `REG_TOUCH_SCREEN_XY` and `REG_TOUCH_TAG` may not be synchronised. Physical contact is therefore determined independently of the touch tag. The tag is forced to zero when contact is released, and a zero tag whilst contact is maintained is ignored to prevent false pen-up events.
 
 Rotary tracking requires the initial touch to occur within the arc touch region. Temperature adjustment is performed whilst contact remains within this region and the tracker angle is within the permitted arc range.
 
-Touch registers are only read following a conversion complete interrupt, avoiding continuous polling and reducing unnecessary SPI transactions.
+Touch registers are only read following a conversion complete interrupt, avoiding continuous polling and reducing unnecessary SPI transactions. A `Touch interrupt detected.` debug message is issued when the application processes a conversion complete interrupt.
+
+#### Arc Gauge and Temperature Readout
+
+The `arc_point_gauge()` function uses stencil masks and destination-alpha blending to draw the active and inactive sections of the arc, rounded endpoints and a set temperature indicator with a shadow. A single scaled RGB565 gradient bitmap is applied to the resulting alpha mask, with reduced opacity in the inactive section.
+
+The arc covers 60 to 300 degrees and represents temperatures from 0 to 30°C by default. The range is configurable using `temperature_min` and `temperature_max`, provided the minimum is less than the maximum and both are within the supported numerical readout range of 0 to 99. Negative temperatures and values containing three or more digits would require modifications to the numerical readout implementation. The arc fill follows the simulated current temperature independently of the set temperature indicator.
+
+The numerical readout uses the custom L8 bitmap font. Its colour is sampled from the gradient bitmap at the set temperature indicator during adjustment, or at the current temperature fill endpoint when displaying the current temperature. The readout is displayed in green whilst the push-button is pressed.
+
+#### Display List and Scrolling Optimisation
+
+The example uses two techniques to minimise SPI traffic during graphical updates:
+
+- **Static display list reuse:** `generate_static_screen_contents()` generates the background gradient, readout shadow, labels, font configuration and touch tracking region once. The generated display list is copied from `RAM_DL` into `RAM_G` using `CMD_MEMCPY`, and subsequently reused with `CMD_APPEND`.
+- **Macro-based scrolling:** `add_temperature_readout()` draws two adjacent numerical values within a scissor region. Each digit within a value uses a `MACRO` instruction referencing a `VERTEX2F` instruction held in `REG_MACRO_0` or `REG_MACRO_1`. Even temperature values use `REG_MACRO_0`, whilst odd temperature values use `REG_MACRO_1`. This ensures that a temperature shared by consecutive numerical pairs retains its macro register assignment when the display list is regenerated, helping to maintain visual continuity during scrolling.
+
+The `get_readout_lower_temperature()` function selects the lower of the two consecutive temperatures included in the display list. When a number is centred and scrolling towards a lower temperature, the preceding pair is selected so the incoming number is available. At the maximum temperature, the final valid pair is retained.
+
+The `add_readout_number()` function supports legacy EVE font conversions, using the ASCII-indexed character widths provided by the font asset properties and the corresponding bitmap cells to draw each digit. Bitmap transforms position the digits so each value is centred independently, including transitions between single-digit and double-digit numbers (e.g. 9 to 10). The tens digit is omitted for values below 10. The two values scroll together, allowing portions of both consecutive numbers to be visible simultaneously within the clipped readout area.
+
+The `PIX_PRECISION` (16) and `BITMAP_TRANSFORM_PRECISION` (256) constants represent the fixed-point precision used for vertex coordinates and bitmap transforms respectively. These are also used when scaling the arc gradient and calculating the corresponding colour sample location.
+
+The `update_readout_macros()` function encodes the new positions using `EVE_ENC_VERTEX2F` and writes them directly to the two macro registers. A new display list is required when the scroll moves outside the currently rendered numerical pair, or when other graphical elements (such as the arc fill, set temperature indicator or readout colour) change. Reaching either endpoint of the active pair does not in itself require another full render. During a full render, the macro registers are updated before the new display list is generated and swapped. The consistent even and odd macro assignments help maintain continuity whilst the active display list changes.
+
+#### Animation Timing
+
+The arc fill animation is advanced in the main loop, requesting a full screen render when its value changes. When a full render is required, the numerical readout is also advanced, utilising the frame synchronisation provided by `CMD_SWAP`. This avoids reading `REG_FRAMES`, which is otherwise used to regulate the rate of macro register updates and prevent the scrolling animation from progressing too quickly.
+
+Unlike full display list renders, direct macro register writes do not wait for a display frame boundary. To prevent standalone readout scrolling from running at the unrestricted speed of the main loop, `readout_animation_active()` checks whether the readout has reached its target scroll position using application state on Core 0, without accessing EVE. If no full render is pending and further scrolling is required, the frame counter is polled at intervals of at least 8 ms (`frame_poll_interval_ms`), and the readout advances only when a different frame is detected. The interval limits polling frequency rather than directly controlling scrolling speed.
+
+Rendering requests are processed independently of the frame counter check, with a full render taking priority over a macro-only update. This avoids unnecessary SPI register reads during idle periods, arc fill animation and input-driven full screen updates.
+
+The arc fill advances in steps defined by `arc_fill_step` (256 by default). The vertical spacing between consecutive numbers is the font height plus `readout_gap` (24 pixels by default). During set temperature adjustment, the scrolling step is calculated from the remaining distance divided by `readout_speed_divisor` (24 by default), bounded by a minimum step derived from the arc fill step and a maximum of half the numerical spacing. Increasing the divisor slows scrolling where these limits permit. The current temperature readout follows the arc fill animation, whilst pressing the push-button displays the set temperature immediately without scrolling.
+
+During rapid rotary encoder or touch adjustments, set temperature changes request full display list updates to refresh the arc indicator and readout colour. These updates are processed without waiting for a separate frame counter check, improving responsiveness but potentially increasing the number of full renders. Further full renders may occur after the input stops whilst the readout scrolls through successive numerical pairs. Macro-only updates do not generate a `Screen rendered.` debug message. Instead, a `Scrolling readout vertices updated.` message is issued, allowing full display list renders and standalone macro register updates to be distinguished in the debug output.
 
 ### `eve_assets.c`
 
@@ -231,6 +266,8 @@ The following functions are provided for use within the application:
 - `button_read()` - Retrieves debounced push-button press and release events.
 
 In this example, the rotary encoder is used to adjust the set temperature, whilst the push-button is used to confirm the selected temperature.
+
+**Note:** Rotary encoder and push-button debug messages are issued on Core 1. As both cores execute independently, these messages may appear out of chronological order relative to debug messages issued on Core 0.
 
 ### `idm2040_21r_serial.c`
 
@@ -270,9 +307,9 @@ A successful call to `serial_async_write()` indicates that the transmission requ
 
 In this example, the `send_set_temperature()` function uses `serial_async_write()` to queue the selected temperature as an ASCII string, terminated with a carriage return and line feed (`\r\n`), when the user confirms their selection by releasing the push-button. This allows the transmitted temperature to be displayed directly using a serial terminal application such as PuTTY.
 
-The serial interface used by the example can be selected by modifying the `serial_port` constant in `eve_example.c`. Both interfaces are configured to operate at 9600 baud by default, using 8 data bits, no parity, one stop bit and no flow control. The baud rates can be adjusted using the `uart_baud` and `rs485_baud` constants.
+The serial interface used by the example can be selected by modifying the `serial_port` constant in `eve_example.c`, which selects RS485 by default. Both interfaces are configured to operate at 9600 baud by default, using 8 data bits, no parity, one stop bit and no flow control. The baud rates can be adjusted using the `uart_baud` and `rs485_baud` constants.
 
-The `process_serial_events()` function processes transmission results and receive errors on Core 0. Transmission completion events include the transmission result and any associated TX error flags, allowing the main application to identify the cause of a transmission failure. Both transmission and receive errors are reported through timestamped debug messages.
+The `process_serial_events()` function processes up to eight serial events per main loop iteration on Core 0, including transmission results and receive errors. This limits the time spent processing queued events before returning to input handling and graphical updates. Transmission completion events include the transmission result and any associated TX error flags, allowing the main application to identify the cause of a transmission failure. Both transmission and receive errors are reported through timestamped debug messages.
 
 Received data is not used by the current application, but the receive event handling provides a means for users to extend the example with bidirectional communication as required.
 
@@ -296,4 +333,4 @@ This snippet provides functions to perform trigonometry using angles in furmans 
 
 This snippet provides a platform-independent interface for obtaining the elapsed time in milliseconds using the `platform_get_time()` function. Platform-specific implementations allow the same application code to be used across different host platforms without requiring changes to the timing routines.
 
-In this example, the function is used to provide timestamps for debug messages, allowing users to monitor the initialisation sequence and application events.
+In this example, the function is used to provide timestamps for debug messages, allowing users to monitor the initialisation sequence and application events. It is also used to limit the frequency of `REG_FRAMES` reads whilst animations or display updates are pending.
