@@ -6,7 +6,7 @@
 
 The `temperaturedial-idm2040-21r` example demonstrates a simple temperature control application designed for the [IDM2040-21R](https://brtchip.com/product/idm2040-21r/) module. The user interface combines in-built EVE graphics primitives with a custom RGB565 gradient bitmap and an L8 font to produce an interactive arc gauge and animated temperature readout.
 
-**Note: This example is specifically designed for the IDM2040-21R and does not support any other EVE modules.**
+> **Note: This example is specifically designed for the IDM2040-21R and does not support any other EVE modules.**
 
 The example utilises the `touch` and `trig_furman` snippets from the [snippets](../snippets) directory to perform drawing and provide application functionality. The `platform_time` snippet is used to provide timestamps for debug messages and limit the frequency of display frame counter reads.
 
