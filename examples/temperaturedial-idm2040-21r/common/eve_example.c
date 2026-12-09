@@ -202,7 +202,7 @@ static void update_set_temperature(int temperature)
     {
         temperature_set = temperature;
 
-        // Display the set temperature unless the button is pressed
+        // Keep the set temperature visible after adjustment unless the button is pressed
         if (!button_pressed)
             show_set_temperature = true;
 
@@ -530,13 +530,16 @@ static void send_set_temperature(void)
     // Queue the set temperature for transmission on Core 1
     if (serial_async_write(serial_port, (const uint8_t *)data, (size_t)length))
     {
-        EVE_DEBUG_PRINTF("[%lu ms] Set temperature transmission queued, value: %d\n",
-                        GET_TIME(), temperature_set);
+        EVE_DEBUG_PRINTF("[%lu ms] Set temperature transmission queued on %s, value: %d\n",
+                         GET_TIME(),
+                         (serial_port == IDM2040_21R_UART) ? "UART" : "RS485",
+                         temperature_set);
     }
     else
     {
-        EVE_DEBUG_ERROR("[%lu ms] ERROR: Unable to queue set temperature transmission.\n",
-                       GET_TIME());
+        EVE_DEBUG_ERROR("[%lu ms] ERROR: Unable to queue set temperature transmission on %s.\n",
+                        (serial_port == IDM2040_21R_UART) ? "UART" : "RS485",
+                        GET_TIME());
     }
 }
 
@@ -565,7 +568,7 @@ static void process_serial_events(void)
         }
         else if (event.type == SERIAL_EVENT_RX_DATA)
         {
-            // Received data is not used in the current example.
+            // Received data is not used currently the example.
             // A function could be implemented here to process external temperature
             // measurements, device responses or incoming control commands, e.g.:
             // process_serial_rx_data(event.port, event.data, event.length);
@@ -627,14 +630,14 @@ static void process_serial_events(void)
  * @param a1 Ending angle in furmans.
  * @param alpha Inactive section opacity (0 to 255).
  * @param bitmap Pointer to the RGB565 gradient bitmap asset properties.
- * @param indicator_val Indicator position within the arc (0 to 65535).
- * @param fill_val Active fill position within the arc (0 to 65535).
- * @param sample_fill Select the fill endpoint rather than the indicator for colour sampling.
  * @param[out] colour_sample_addr Pointer to receive the RAM_G address
  *                                of the selected RGB565 pixel for colour
  *                                sampling, or -1 if the gauge parameters
  *                                are invalid. Pass NULL to disable
  *                                colour sampling.
+ * @param indicator_val Indicator position within the arc (0 to 65535).
+ * @param fill_val Active fill position within the arc (0 to 65535).
+ * @param sample_fill Select the fill endpoint rather than the indicator for colour sampling.
  */
 static void arc_point_gauge(int16_t x, int16_t y,
                             uint16_t r0, uint16_t r1,
@@ -1027,7 +1030,7 @@ static void arc_point_gauge(int16_t x, int16_t y,
     const int16_t indicator_y = (indicator_angle == fill_angle) ?
         fill_y : (int16_t)(cy + CIRC_Y(centreline_radius, indicator_angle));
 
-    // Use the active stencil value for the indicator
+    // Use the active stencil value (bit 1) for the indicator
     EVE_STENCIL_FUNC(EVE_TEST_ALWAYS, 0x02, 0x02);
     EVE_STENCIL_OP(EVE_STENCIL_KEEP, EVE_STENCIL_KEEP);
 
@@ -1062,7 +1065,7 @@ static void arc_point_gauge(int16_t x, int16_t y,
     // Enable RGB writes whilst preserving the alpha mask
     EVE_COLOR_MASK(1, 1, 1, 0);
 
-    // Prevent modulation of the bitmap colours
+    // Preserve the bitmap colours
     EVE_COLOR_RGB(255, 255, 255);
     EVE_COLOR_A(255);
 
@@ -1143,7 +1146,6 @@ static void arc_point_gauge(int16_t x, int16_t y,
  *        inner radius tolerance.
  *
  * @note inactive_tag (255) must be reserved and ignored by the touch input handler.
- * @note The graphics context is saved and restored.
  */
 static void add_arc_tracker(void) {
 
@@ -1256,7 +1258,7 @@ static bool generate_static_screen_contents(uint32_t ram_g_start)
     EVE_CLEAR_TAG(background_tag);
     EVE_CLEAR(1, 1, 1);
 
-    // Configure daytona font
+    // Configure the font
     EVE_BITMAP_HANDLE(custom_font_asset.Handle);
     EVE_BITMAP_SOURCE(custom_font_asset.Source);
     EVE_BITMAP_LAYOUT(custom_font_asset.Format, custom_font_asset.Stride,
