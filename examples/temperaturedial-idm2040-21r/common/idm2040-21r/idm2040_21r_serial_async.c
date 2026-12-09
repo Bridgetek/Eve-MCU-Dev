@@ -185,7 +185,7 @@ static void serial_process_errors(IDM2040_21R_SERIAL_PORT port)
  * @brief Core 1 entry point for serial communication processing.
  * @note Initialises the serial driver and runs continuously without returning.
  */
-static void serial_core_entry(void)
+static void serial_core1_entry(void)
 {
     SERIAL_EVENT event = {0};
 
@@ -263,7 +263,7 @@ bool idm2040_21r_serial_async_init(uint32_t uart_baud, uint32_t rs485_baud)
 
     // Start the serial worker on Core 1
     serial_core_started = true;
-    multicore_launch_core1(serial_core_entry);
+    multicore_launch_core1(serial_core1_entry);
 
     // Wait for the initialisation event with a timeout
     const absolute_time_t timeout = make_timeout_time_ms(SERIAL_INIT_TIMEOUT_MS);

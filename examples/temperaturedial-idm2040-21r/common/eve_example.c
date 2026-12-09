@@ -426,6 +426,8 @@ static void check_touch_input(void)
     if (!touch_interrupt)
         return;
 
+    EVE_DEBUG_PRINTF("[%lu ms] Touch interrupt detected.\n", GET_TIME());
+
     // Determine whether physical contact is present independently of the touch tag
     const bool touching =
         (EVE_LIB_MemRead32(EVE_REG_TOUCH_SCREEN_XY) != TOUCH_SCREEN_NO_TOUCH);
@@ -1140,7 +1142,7 @@ static void arc_point_gauge(int16_t x, int16_t y,
  *        arc gauge, with a 10-pixel outer radius tolerance and a 20-pixel
  *        inner radius tolerance.
  *
- * @note Touch tag 255 must be reserved and ignored by the touch input handler.
+ * @note inactive_tag (255) must be reserved and ignored by the touch input handler.
  * @note The graphics context is saved and restored.
  */
 static void add_arc_tracker(void) {
