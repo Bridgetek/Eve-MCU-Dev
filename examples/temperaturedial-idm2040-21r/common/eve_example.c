@@ -538,8 +538,8 @@ static void send_set_temperature(void)
     else
     {
         EVE_DEBUG_ERROR("[%lu ms] ERROR: Unable to queue set temperature transmission on %s.\n",
-                        (serial_port == IDM2040_21R_UART) ? "UART" : "RS485",
-                        GET_TIME());
+                        GET_TIME(),
+                        (serial_port == IDM2040_21R_UART) ? "UART" : "RS485");
     }
 }
 
