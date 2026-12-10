@@ -44,6 +44,12 @@
 #ifndef _IDM2040_21R_SERIAL_ASYNC_H
 #define _IDM2040_21R_SERIAL_ASYNC_H
 
+/* Include required standard library headers */
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+/* Include IDM2040-21R serial interface definitions */
 #include "idm2040_21r_serial.h"
 
 #ifdef __cplusplus

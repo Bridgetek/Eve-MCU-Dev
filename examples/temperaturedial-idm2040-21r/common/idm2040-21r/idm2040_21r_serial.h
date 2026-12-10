@@ -47,6 +47,7 @@
 #ifndef _IDM2040_21R_SERIAL_H
 #define _IDM2040_21R_SERIAL_H
 
+/* Include required standard library headers */
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>

@@ -146,15 +146,20 @@ static const uint32_t rs485_baud = 9600;
 /* LOCAL VARIABLES ****************************************************************/
 
 /* Temperature state */
-
-// Application temperature values (degrees Celsius)
+ 
+// Selected set temperature (degrees Celsius)
 static int temperature_set = 0;
+
+// Current measured or simulated temperature (degrees Celsius)
 static int temperature_current = 0;
 
-// Select whether to display the set or current temperature
+// Last confirmed set temperature (degrees Celsius)
+static int temperature_confirmed = 0;
+
+// Select whether the main readout displays the set or current temperature
 static bool show_set_temperature = false;
 
-// Timestamp of the last set temperature adjustment
+// Timestamp of the last set temperature adjustment or arc touch release
 static uint32_t last_set_temperature_activity = 0;
 
 /* Input state */
@@ -210,10 +215,12 @@ static uint16_t temperature_to_arc_value(int temperature)
 
 /**
  * @brief Check for an unconfirmed set temperature timeout.
- * @details Returns the readout to displaying the current temperature
- *          following a period of inactivity. The timeout is suspended
- *          whilst the push-button or touchscreen arc is held.
- * @note The selected set temperature is retained when the timeout expires.
+ * @details Returns the numerical readout to displaying the current
+ *          temperature following a period of inactivity. The timeout
+ *          is suspended whilst the push-button or a touch initiated
+ *          on the arc is held.
+ * @note The selected and confirmed set temperatures remain unchanged
+ *       when the timeout expires.
  */
 static void check_set_temperature_timeout(void)
 {
@@ -451,9 +458,11 @@ static void animate_arc_fill(void)
 /* Input handling */
 
 /**
- * @brief Process rotary encoder and button inputs, updating the set
- *        temperature and simulating the current temperature on button release.
- * @return true if the set temperature has been confirmed by releasing
+ * @brief Process rotary encoder and push-button inputs.
+ * @details Updates the selected set temperature, confirms the selection
+ *          on button release and simulates the current temperature
+ *          reaching the confirmed set point.
+ * @return True if the set temperature has been confirmed by releasing
  *         the push-button, otherwise false.
  */
 static bool check_encoder_button_input(void)
@@ -480,10 +489,14 @@ static bool check_encoder_button_input(void)
         // Select the temperature displayed by the readout
         show_set_temperature = button_pressed;
 
-        // Simulate the current temperature reaching the selected set temperature
-        // when the button is released
+        // Confirm the selected set temperature when the button is released
         if (!button_pressed)
-            update_current_temperature(temperature_set);
+        {
+            temperature_confirmed = temperature_set;
+
+            // Simulate the current temperature reaching the confirmed set temperature
+            update_current_temperature(temperature_confirmed);
+        }
 
         // Request a screen update
         screen_render = true;
@@ -633,7 +646,7 @@ static void check_touch_input(void)
 /* Serial communication */
 
 /**
- * @brief Queue the selected set temperature for transmission on Core 1.
+ * @brief Queue the confirmed set temperature for transmission on Core 1.
  * @note The temperature is transmitted as an ASCII string terminated
  *       with a carriage return and line feed.
  */
@@ -641,14 +654,14 @@ static void send_set_temperature(void)
 {
     char data[16];
 
-    // Convert the set temperature to an ASCII string
+    // Convert the confirmed set temperature to an ASCII string
     const int length = snprintf(data, sizeof(data), "%d\r\n", temperature_set);
 
     // Validate the formatted string length
     if (length <= 0 || (size_t)length >= sizeof(data))
         return;
 
-    // Queue the set temperature for transmission on Core 1
+    // Queue the confirmed set temperature for transmission on Core 1
     if (serial_async_write(serial_port, (const uint8_t *)data, (size_t)length))
     {
         EVE_DEBUG_PRINTF("[%lu ms] Set temperature transmission queued on %s, value: %d\n",
@@ -708,7 +721,7 @@ static void process_serial_events(void)
 /* Display List generation */
 
 /**
-* @brief Render a gradient-filled arc gauge with a point indicator
+ * @brief Render a gradient-filled arc gauge with a point indicator
  *        and optionally provide a gradient colour sampling address.
  *
  * @details The active and inactive sections of the arc are constructed
@@ -757,7 +770,6 @@ static void process_serial_events(void)
  * @param indicator_val Indicator position (0 to 65535).
  * @param fill_val Active fill position (0 to 65535).
  * @param sample_fill True to sample the fill endpoint; false for the indicator.
- * @note Colour sampling supports RGB565 only and uses the rendering transform.
  */
 static void arc_point_gauge(int16_t x, int16_t y,
                             uint16_t r0, uint16_t r1,
@@ -1480,7 +1492,7 @@ static bool generate_static_screen_contents(uint32_t ram_g_start)
     // Background gradient
     EVE_CMD_GRADIENT(0, 0, 0x000000, EVE_DISP_WIDTH, EVE_DISP_HEIGHT, 0x0006FF);
 
-    // Draw ashadow behind the readout
+    // Draw a shadow behind the readout
     EVE_COLOR_RGB(0, 0, 0);
     EVE_COLOR_A(100);
     EVE_BEGIN(EVE_BEGIN_POINTS);
@@ -1501,6 +1513,11 @@ static bool generate_static_screen_contents(uint32_t ram_g_start)
 
     // Add informational label
     EVE_CMD_TEXT(centre_x, (centre_y + arc_radius_inner), 27, EVE_OPT_CENTERX, "Push button to set temperature");
+
+    // Add set point label
+    EVE_CMD_TEXT(centre_x - ((arc_radius_inner * 4) / 10) - 1,
+                centre_y + ((arc_radius_inner * 4) / 3),
+                27, EVE_OPT_CENTERY, "Set point (C):");
 
     // Complete the co-processor list without displaying it
     EVE_LIB_EndCoProList();
@@ -1537,8 +1554,9 @@ static bool generate_static_screen_contents(uint32_t ram_g_start)
 }
 
 /**
- * @brief Generate and render the display list, including the set temperature
- *        indicator, current temperature fill and scrolling temperature readout.
+ * @brief Generate and render the display list, including the selected
+ *        set temperature indicator, confirmed set point value,
+ *        current temperature fill and scrolling temperature readout.
  */
 static void render_screen_update(void)
 {
@@ -1610,6 +1628,13 @@ static void render_screen_update(void)
 
     // Render the scrolling temperature readout
     add_temperature_readout(&custom_font_asset);
+
+    // Render the confirmed temperature set point
+    EVE_COLOR_RGB(255, 255, 255);
+    EVE_CMD_NUMBER(centre_x + ((arc_radius_inner * 4) / 10) + 1,
+                centre_y + ((arc_radius_inner * 4) / 3),
+                27, EVE_OPT_RIGHTX | EVE_OPT_CENTERY,
+                temperature_confirmed);
 
     // Finish the display list
     EVE_DISPLAY();

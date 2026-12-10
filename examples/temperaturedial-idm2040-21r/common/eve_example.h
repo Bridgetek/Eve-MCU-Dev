@@ -60,12 +60,13 @@ extern "C" {
 #include <platform/platform_time.h>
 
 /* Include example asset properties and loading functions */
-#include "eve_assets.h"
+#include "assets/eve_assets.h"
 
-/* Include IDM2040-21R rotary dial and push button support */
-#include "idm2040_21r_input.h"
+/* Include IDM2040-21R rotary dial and push-button support */
+#include "idm2040-21r/idm2040_21r_input.h"
+
 /* Include IDM2040-21R asynchronous serial communication support */
-#include "idm2040_21r_serial_async.h"
+#include "idm2040-21r/idm2040_21r_serial_async.h"
 
 /* FUNCTION PROTOTYPES *************************************************************/
 

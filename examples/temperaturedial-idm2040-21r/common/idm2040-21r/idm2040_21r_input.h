@@ -43,6 +43,7 @@
 #ifndef _IDM2040_21R_INPUT_H
 #define _IDM2040_21R_INPUT_H
 
+/* Include required standard library headers */
 #include <stdbool.h>
 
 // RP2040 GPIO assignments

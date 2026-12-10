@@ -43,20 +43,22 @@
 
 /* INCLUDES ************************************************************************/
 
+/* Include IDM2040-21R input header */
+#include "idm2040_21r_input.h"
+
+/* Include required standard library headers */
 #include <stdint.h>
 #include <stdbool.h>
 #include <limits.h>
 
-/* Include IDM204021R input header */
-#include "idm2040_21r_input.h"
-
-/* Include required pico headers */
-#include "pico/time.h"
-#include "hardware/sync.h"
-#include "hardware/gpio.h"
+/* Include required Pico SDK headers */
+#include <pico/time.h>
+#include <hardware/sync.h>
+#include <hardware/gpio.h>
 
 /* Include the EVE macros and settings derived from the EVE configuration */
 #include <EVE_settings.h>
+
 /* Include the EVE debug-output macros */
 #include <EVE_debug.h>
 

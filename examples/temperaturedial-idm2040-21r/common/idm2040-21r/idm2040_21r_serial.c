@@ -46,16 +46,19 @@
 
 /* INCLUDES ************************************************************************/
 
+/* Include IDM2040-21R serial header */
 #include "idm2040_21r_serial.h"
 
-#include "pico/time.h"
-#include "hardware/gpio.h"
-#include "hardware/uart.h"
-#include "hardware/irq.h"
-#include "hardware/sync.h"
+/* Include required Pico SDK headers */
+#include <pico/time.h>
+#include <hardware/gpio.h>
+#include <hardware/uart.h>
+#include <hardware/irq.h>
+#include <hardware/sync.h>
 
 /* Include the EVE macros and settings derived from the EVE configuration */
 #include <EVE_settings.h>
+
 /* Include the EVE debug-output macros */
 #include <EVE_debug.h>
 

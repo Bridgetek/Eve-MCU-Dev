@@ -43,14 +43,18 @@
 
 /* INCLUDES ************************************************************************/
 
+/* Include IDM2040-21R asynchronous serial header */
 #include "idm2040_21r_serial_async.h"
 
+/* Include required standard library headers */
 #include <string.h>
 
-#include "pico/multicore.h"
-#include "pico/util/queue.h"
-#include "pico/time.h"
-#include "hardware/irq.h"
+/* Include required Pico SDK headers */
+#include <pico/multicore.h>
+#include <pico/util/queue.h>
+#include <pico/time.h>
+#include <hardware/irq.h>
+#include <hardware/sync.h>
 
 /* Include the EVE macros and settings derived from the EVE configuration */
 #include <EVE_settings.h>

@@ -10,7 +10,7 @@ The `temperaturedial-idm2040-21r` example demonstrates a simple temperature cont
 
 The example utilises the `touch` and `trig_furman` snippets from the [snippets](../snippets) directory to perform drawing and provide application functionality. The `platform_time` snippet is used to provide timestamps for debug messages and limit the frequency of display frame counter reads.
 
-Support is included for the IDM2040-21R's integrated rotary dial and push-button, alongside touchscreen input. The desired temperature can be adjusted using either the touchscreen or the rotary dial and confirmed using the push-button. The arc indicator represents the set temperature, whilst the arc fill represents the current temperature. The numerical readout scrolls towards the set temperature during adjustment and displays it in green whilst the push-button is pressed. Releasing the push-button confirms the selection, sets the simulated current temperature to the confirmed value and animates the arc fill towards it. If the set temperature is adjusted but not confirmed using the push-button, the numerical readout returns to displaying the current temperature after three seconds of inactivity. The timeout is suspended whilst a touch initiated on the arc or the push-button is held. The selected set temperature is retained when the timeout expires.
+Support is included for the IDM2040-21R's integrated rotary dial and push-button, alongside touchscreen input. The desired temperature can be adjusted using either the touchscreen or the rotary dial and confirmed using the push-button. The arc indicator represents the selected set temperature, whilst the arc fill represents the current temperature. A separate set point label displays the last confirmed set temperature. The numerical readout scrolls towards the selected set temperature during adjustment and displays it in green whilst the push-button is pressed. Releasing the push-button confirms the selection, updates the set point value, sets the simulated current temperature to the confirmed value and animates the arc fill towards it. If the selection is not confirmed within three seconds of inactivity, the numerical readout returns to displaying the current temperature. The timeout is suspended whilst a touch initiated on the arc is maintained or the push-button is held. The selected set temperature and its arc indicator are retained when the timeout expires, whilst the confirmed set point remains unchanged.
 
 Touchscreen input utilises the EVE INT# signal and the touch conversion complete interrupt to process touch input following completed touch sensing cycles. This reduces unnecessary SPI register reads whilst supporting continuous rotary tracking and reliable touch release detection.
 
@@ -22,7 +22,7 @@ The application is organised to update the screen only when required by touchscr
 
 The example utilises both cores of the RP2040. Core 0 handles EVE communications, display rendering, user input and application logic, whilst Core 1 handles interrupt-driven UART and RS485 communications. Inter-core queues allow serial transmission and local echo verification to be performed independently of the graphical application.
 
-The selected temperature is transmitted to an external device as an ASCII string when confirmed using the push-button. The current temperature is simulated within the example, allowing users to implement their own external temperature monitoring and control functionality as required.
+The confirmed set temperature is transmitted to an external device as an ASCII string when the push-button is released. The current temperature is simulated within the example, allowing users to implement their own external temperature monitoring and control functionality as required.
 
 ## Screenshot
 
@@ -197,14 +197,14 @@ The function then generates the static screen content via `generate_static_scree
 Each iteration of the main application loop performs the following operations:
 
 - `check_touch_input()` - Processes touch conversion complete interrupts, detects pen-down and pen-up events, updates the set temperature using the rotary arc tracker and restarts the set temperature timeout when an arc touch is released.
-- `check_encoder_button_input()` - Processes rotary encoder movement and push-button events, updating or confirming the set temperature.
-- `send_set_temperature()` - Queues the selected temperature for serial transmission when confirmed by releasing the push-button.
+- `check_encoder_button_input()` - Processes rotary encoder movement and push-button events, updating the selected temperature or confirming the set point and updating the simulated current temperature.
+- `send_set_temperature()` - Queues the confirmed set temperature for serial transmission when the push-button is released.
 - `process_serial_events()` - Processes serial communication events received from Core 1, including transmission results and receive errors.
 - `check_set_temperature_timeout()` - Checks for inactivity following set temperature adjustment and returns the numerical readout to displaying the current temperature if the timeout expires without push-button confirmation.
 - `animate_arc_fill()` - Advances the arc fill towards the current temperature.
 - `readout_animation_active()` - Determines whether the numerical readout requires further scrolling to reach the target temperature.
 - `update_temperature_readout()` - Advances the scrolling temperature readout towards the target temperature according to the selected display mode.
-- `render_screen_update()` - Generates and renders a new display list when a full screen update is required.
+- `render_screen_update()` - Generates and renders a new display list, including the arc indicator, current temperature fill, confirmed set point value and scrolling temperature readout, when a full screen update is required.
 - `update_readout_macros()` - Updates the positions of the two consecutive temperature values used in the scrolling readout, writing a `VERTEX2F` instruction to each macro register when the scroll position changes and a full screen update is not required.
 
 All application processing and EVE communications are performed on Core 0. Serial transmission, interrupt-driven reception, RS485 transceiver direction control and local echo verification are handled by Core 1, allowing the main application loop to continue without waiting for serial operations to complete.
@@ -235,21 +235,21 @@ Touch registers are only read following a conversion complete interrupt, avoidin
 
 The `arc_point_gauge()` function uses stencil masks and destination-alpha blending to draw the active and inactive sections of the arc, rounded endpoints and a set temperature indicator with a shadow. A single scaled RGB565 gradient bitmap is applied to the resulting alpha mask, with reduced opacity in the inactive section.
 
-The arc covers 60 to 300 degrees and represents temperatures from 0 to 30°C by default. The range is configurable using `temperature_min` and `temperature_max`, provided the minimum is less than the maximum and both are within the supported numerical readout range of 0 to 99. Negative temperatures and values containing three or more digits would require modifications to the numerical readout implementation. The arc fill follows the simulated current temperature independently of the set temperature indicator.
+The arc covers 60 to 300 degrees and represents temperatures from 0 to 30°C by default. The range is configurable using `temperature_min` and `temperature_max`, provided the minimum is less than the maximum and both are within the supported numerical readout range of 0 to 99. Negative temperatures and values containing three or more digits would require modifications to the numerical readout implementation. The arc fill follows the simulated current temperature independently of the selected set temperature indicator. The application maintains three temperature values: `temperature_set` represents the selected temperature and determines the arc indicator position, `temperature_confirmed` represents the last confirmed set point, and `temperature_current` represents the simulated current temperature and determines the arc fill target.
 
-The numerical readout uses the custom L8 bitmap font. Its colour is sampled from the gradient bitmap at the set temperature indicator during adjustment, or at the current temperature fill endpoint when displaying the current temperature. The readout is displayed in green whilst the push-button is pressed.
+The numerical readout uses the custom L8 bitmap font. Its colour is sampled from the gradient bitmap at the selected set temperature indicator during adjustment, or at the current temperature fill endpoint when displaying the current temperature. The readout is displayed in green whilst the push-button is pressed. A separate set point label positioned below the push-button instruction displays the last confirmed set temperature using EVE ROM font 27. The value is updated only when the selection is confirmed by releasing the push-button and remains visible independently of the main numerical readout.
 
 #### Set Temperature Timeout
 
 The `check_set_temperature_timeout()` function returns the numerical readout to displaying the current temperature if the selected set temperature has not been confirmed using the push-button following a period of inactivity.
 
-The timeout period is defined by `set_temperature_timeout_ms` (3000 ms by default). The timestamp of the most recent adjustment is maintained in `last_set_temperature_activity` and updated by `update_set_temperature()` whenever the rotary encoder is moved or the set temperature is adjusted using the touchscreen.
+The timeout period is defined by `set_temperature_timeout_ms` (3000 ms by default). The timestamp of the most recent interaction is maintained in `last_set_temperature_activity`. It is updated by `update_set_temperature()` when the rotary encoder is moved or the selected set temperature changes through touchscreen input, and by `check_touch_input()` when an arc touch is released.
 
 The timeout is suspended whilst the push-button is pressed or a touch initiated on the arc is maintained. Releasing an arc touch restarts the timeout, irrespective of whether the touch remains within the arc region at the point of release.
 
-The `show_set_temperature` flag determines whether the timeout is applicable. When the timeout expires, this flag is cleared and a full screen render is requested to restore the current temperature readout and its corresponding gradient colour. The selected set temperature and its arc indicator are retained, and no serial transmission is initiated.
+The `show_set_temperature` flag determines whether the timeout is applicable. When the timeout expires, this flag is cleared and a full screen render is requested to restore the current temperature readout and its corresponding gradient colour. The selected set temperature and its arc indicator are retained, whilst the confirmed set point remains unchanged. This allows the previous selection to be confirmed after the timeout has expired. No serial transmission is initiated.
 
-The timeout is checked independently of the display frame rate using millisecond timestamps obtained through the `GET_TIME()` macro. No additional EVE register reads, SPI transactions or hardware timers are required.
+The timeout is checked independently of the display frame rate using millisecond timestamps obtained through the `GET_TIME()` macro. The timeout check itself requires no additional EVE register reads, SPI transactions or hardware timers.
 
 #### Display List and Scrolling Optimisation
 
@@ -338,7 +338,7 @@ Transmission requests and communication events can contain up to 256 bytes of da
 
 A successful call to `serial_async_write()` indicates that the transmission request has been queued, rather than that the data has been transmitted. The transmission result is returned to Core 0 through the communication event queue. If the transmission request queue is full, the new request is rejected. If the communication event queue is full, Core 1 defers processing new transmission requests and forwarding received data and errors until space becomes available.
 
-In this example, the `send_set_temperature()` function uses `serial_async_write()` to queue the selected temperature as an ASCII string, terminated with a carriage return and line feed (`\r\n`), when the user confirms their selection by releasing the push-button. This allows the transmitted temperature to be displayed directly using a serial terminal application such as PuTTY.
+In this example, the `send_set_temperature()` function uses `serial_async_write()` to queue the confirmed set temperature as an ASCII string, terminated with a carriage return and line feed (`\r\n`), when the user confirms their selection by releasing the push-button. This allows the transmitted temperature to be displayed directly using a serial terminal application such as PuTTY.
 
 The serial interface used by the example can be selected by modifying the `serial_port` constant in `eve_example.c`, which selects RS485 by default. Both interfaces are configured to operate at 9600 baud by default, using 8 data bits, no parity, one stop bit and no flow control. The baud rates can be adjusted using the `uart_baud` and `rs485_baud` constants.
 
