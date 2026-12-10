@@ -132,6 +132,19 @@
 //@} 
 
 /**
+ * @brief Optional parallel RGB output colour depth.
+ * @details Leave undefined to retain the device-specific reset value.
+ *          Select a format supported by the EVE device and display.
+ *
+ * Examples:
+ * #define EVE_DISP_OUTBITS EVE_OUTBITS_RGB666 // 18-bit RGB
+ * #define EVE_DISP_OUTBITS EVE_OUTBITS_RGB888 // 24-bit RGB
+ */
+//@{
+#undef EVE_DISP_OUTBITS
+//@}
+
+/**
  * @brief Enable or Disable QuadSPI.
  * @details When enabled, the HAL configures the EVE device for the requested SPI
  *      interface mode. The HAL then uses MCU_SetSPIMode() or Platform_SetSPIMode()
@@ -145,9 +158,7 @@
  *      Please update references accordingly.
  */
 //@{
-#ifndef EVE_QSPI_ENABLE
 #undef EVE_QSPI_ENABLE
-#endif
 //@}
 
 /**
@@ -184,9 +195,7 @@
  *
  */
 //@{
-#ifndef EVE_CUSTOM_TOUCH
 #undef EVE_CUSTOM_TOUCH
-#endif
 //@}
 
 /**
@@ -220,9 +229,7 @@
  *      initialisation is performed.
  */
 //@{
-#ifndef EVE_LCD_INIT
 #undef EVE_LCD_INIT
-#endif
 //@}
 
 #endif /* _EVE_CONFIG_H */

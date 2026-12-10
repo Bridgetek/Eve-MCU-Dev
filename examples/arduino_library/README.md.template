@@ -256,6 +256,29 @@ The required firmware data and loading functions are provided by the custom touc
 
 #endif
 
+#if IS_EVE_API(2,3,4)
+
+##### Parallel RGB Output Colour Depth
+
+`EVE_DISP_OUTBITS` optionally configures the parallel RGB output colour depth in `EVE_config.h`.
+
+| Setting | Colour depth |
+| --- | --- |
+| `EVE_OUTBITS_RGB666` | 18-bit RGB |
+| `EVE_OUTBITS_RGB888` | 24-bit RGB |
+
+For example, to configure RGB666 output:
+
+```c
+#define EVE_DISP_OUTBITS EVE_OUTBITS_RGB666
+```
+
+When undefined, the device-specific reset value of `REG_OUTBITS` is retained.
+
+For EVE2 Arduino libraries, selecting RGB888 retains the device-specific hardware default to accommodate differences in IC output capabilities.
+
+#endif
+
 ##### LCD Panel Initialisation
 
 `EVE_LCD_INIT` enables optional LCD panel driver initialisation before EVE is initialised.

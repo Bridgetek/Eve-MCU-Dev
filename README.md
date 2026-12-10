@@ -24,6 +24,7 @@ This is version 2.0 of the EVE-MCU-Dev. [Release Notes](RELEASE_NOTES.md).
   - [Device and Panel Selection](#device-and-panel-selection)
     - [Device Selection](#device-selection)
     - [Display Panel Selection](#display-panel-selection)
+    - [Parallel RGB Output Colour Depth](#parallel-rgb-output-colour-depth)
 - [Supported Platforms](#supported-platforms)
 - [Example Code](#example-code)
 - [Module Connections](#module-connections)
@@ -696,6 +697,41 @@ The macro `EVE_DISPLAY_RES` will enable one of the pre-defined panel settings to
 The display panel settings **must** be correct for the panel in used otherwise it is unlikely that there will be any output visible.
 
 **The default in the distribution will be a WVGA panel**. This is the panel used in the [IDK-BT817-70A](https://brtchip.com/product/idk-bt817-70a/) modules.
+
+#### Parallel RGB Output Colour Depth
+
+The parallel RGB output colour depth can optionally be configured in `EVE_config.h` using `EVE_DISP_OUTBITS`.
+
+The following output formats are defined in `EVE_defs.h`:
+
+| Setting | Colour depth |
+| --- | --- |
+| `EVE_OUTBITS_RGB666` | 18-bit RGB |
+| `EVE_OUTBITS_RGB888` | 24-bit RGB |
+
+For example, to configure RGB666 output:
+
+```c
+#define EVE_DISP_OUTBITS EVE_OUTBITS_RGB666
+```
+
+When undefined, `REG_OUTBITS` is not written during initialisation and the device-specific hardware default is retained.
+
+| EVE Devices | RGB666 | RGB888 | Hardware Default |
+| --- | --- | --- | --- |
+| FT800 / FT801 | Yes | No | RGB666 |
+| FT810 / FT811 | Yes | No | RGB666 |
+| FT812 / FT813 | Yes | Yes | RGB888 |
+| BT880 / BT881 | Yes | No | RGB666 |
+| BT882 / BT883 | Yes | Yes | RGB888 |
+| BT815 / BT816 | Yes | Yes | RGB888 |
+| BT817 / BT818 | Yes | Yes | RGB888 |
+
+Selecting RGB888 on a device limited to RGB666 output retains the hardware default. Where only the EVE API is specified, without an individual device type, RGB888 selection retains the device-specific hardware default for EVE1 and EVE2.
+
+Additional output formats may be defined in `EVE_defs.h`, provided they are supported by the selected EVE device and display panel.
+
+This setting is not applicable to BT82x devices, which use separate LVDS scanout format settings.
 
 ### Co-processor Method Selection
 

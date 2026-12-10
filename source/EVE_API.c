@@ -141,6 +141,10 @@ int EVE_Init(void)
     HAL_MemWrite8(EVE_REG_CSPREAD, (uint8_t)EVE_DISP_CSPREAD);
     // Turn on or off Dither
     HAL_MemWrite8(EVE_REG_DITHER, (uint8_t)EVE_DISP_DITHER);
+    // Configure RGB output colour depth
+#if defined(EVE_DISP_OUTBITS)
+    HAL_MemWrite16(EVE_REG_OUTBITS, (uint16_t)EVE_DISP_OUTBITS);
+#endif
     // Turn on or off Adaptive Framerate (BT81x only)
 #if defined(EVE_DISP_ADAPTIVE_FRAMERATE) && defined(EVE_REG_ADAPTIVE_FRAMERATE)
     HAL_MemWrite8(EVE_REG_ADAPTIVE_FRAMERATE, (uint8_t)EVE_DISP_ADAPTIVE_FRAMERATE);

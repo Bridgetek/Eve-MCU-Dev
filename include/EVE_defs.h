@@ -161,6 +161,25 @@
 //@}
 
 /**
+ * @brief Parallel RGB output colour depth definitions.
+ * @details Values for EVE_REG_OUTBITS used to configure the number of
+ *          output bits per colour channel via EVE_DISP_OUTBITS.
+ *          A channel field value of 0 selects 8 bits on devices
+ *          supporting RGB888.
+ *
+ * @note FT80x, FT810/1 and BT880/1 support up to RGB666 (18-bit),
+ *       which is their hardware default.
+ * @note FT812/3, BT882/3 and BT81x support up to RGB888 (24-bit),
+ *       which is their hardware default.
+ * @note Not applicable to BT82x devices, which use separate LVDS
+ *       scanout format definitions.
+ */
+//@{
+#define EVE_OUTBITS_RGB666  0x01B6UL
+#define EVE_OUTBITS_RGB888  0x0000UL
+//@}
+
+/**
  * @brief Definitions for transfer methods for co-processor lists.
  * @details These can enable the use of REG_CMDB_WRITE on EVE2 onwards
  *      or enable the INT# line to be used when REG_CMD_WRITE method

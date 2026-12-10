@@ -383,6 +383,43 @@
 #define EVE5_ENABLE // deprecated
 #endif
 
+/** Parallel RGB output colour depth.
+ *
+ *   FT80x, FT810/1 and BT880/1 support RGB666, whilst FT812/3,
+ *   BT882/3 and BT81x also support RGB888.
+ *
+ *   If EVE_DISP_OUTBITS is undefined then the hardware default
+ *   is retained. RGB888 selection is removed on RGB666-only devices.
+ *
+ *   For generic EVE1 and EVE2 Arduino libraries, RGB888 selection
+ *   retains the device-specific hardware default. RGB666 and
+ *   other user-defined values are unaffected.
+ *
+ *   EVE_DISP_OUTBITS is always undefined for EVE5.
+ */
+#if defined(EVE_DISP_OUTBITS)
+    #if (EVE_DISP_OUTBITS == EVE_OUTBITS_RGB888)
+        #if defined(EVE_DEVICE)
+            // Disable RGB888 on devices limited to RGB666 output.
+            #if (EVE_DEVICE == EVE_FT800) || (EVE_DEVICE == EVE_FT801) || \
+                (EVE_DEVICE == EVE_FT810) || (EVE_DEVICE == EVE_FT811) || \
+                (EVE_DEVICE == EVE_BT880) || (EVE_DEVICE == EVE_BT881)
+                #undef EVE_DISP_OUTBITS
+            #endif
+        #else
+            // Retain the hardware default for EVE1 and EVE2 Arduino builds.
+            #if IS_EVE_API(1, 2)
+                #undef EVE_DISP_OUTBITS
+            #endif
+        #endif // defined(EVE_DEVICE)
+    #endif // EVE_OUTBITS_RGB888
+
+    // BT82x devices use separate LVDS scanout format settings instead of REG_OUTBITS.
+    #if IS_EVE_API(5)
+        #undef EVE_DISP_OUTBITS
+    #endif // IS_EVE_API(5)
+#endif // defined(EVE_DISP_OUTBITS)
+
 /** Co-processor transfer method.
  *
  *   EVE1 always writes directly to the co-processor ring buffer then
