@@ -82,6 +82,9 @@
 static const int temperature_min = 0;
 static const int temperature_max = 30;
 
+// Inactivity timeout for displaying the unconfirmed set temperature
+static const uint32_t set_temperature_timeout_ms = 3000u;
+
 /* Screen geometry */
 
 // Set pixel precision to 1/16th of a pixel on EVE1
@@ -151,6 +154,9 @@ static int temperature_current = 0;
 // Select whether to display the set or current temperature
 static bool show_set_temperature = false;
 
+// Timestamp of the last set temperature adjustment
+static uint32_t last_set_temperature_activity = 0;
+
 /* Input state */
 
 // IDM2040-21R push-button state
@@ -203,14 +209,44 @@ static uint16_t temperature_to_arc_value(int temperature)
 }
 
 /**
+ * @brief Check for an unconfirmed set temperature timeout.
+ * @details Returns the readout to displaying the current temperature
+ *          following a period of inactivity. The timeout is suspended
+ *          whilst the push-button or touchscreen arc is held.
+ * @note The selected set temperature is retained when the timeout expires.
+ */
+static void check_set_temperature_timeout(void)
+{
+    // Only check the timeout while displaying the set temperature
+    if (!show_set_temperature || button_pressed)
+        return;
+
+    // Suspend the timeout during an active arc touch
+    if (pen_down_tag == arc_touch_tag)
+        return;
+
+    // Return to displaying the current temperature after inactivity
+    if (((uint32_t)GET_TIME() - last_set_temperature_activity) >=
+        set_temperature_timeout_ms)
+    {
+        show_set_temperature = false;
+        screen_render = true;
+    }
+}
+
+/**
  * @brief Update the selected set temperature and display its value.
- *
+ * @details Restarts the set temperature inactivity timeout following
+ *          a rotary encoder or touchscreen adjustment.
  * @param temperature Requested set temperature in degrees Celsius.
  */
 static void update_set_temperature(int temperature)
 {
     // Limit the temperature to the permitted range
     temperature = MAX(temperature_min, MIN(temperature_max, temperature));
+
+    // Restart the set temperature inactivity timeout
+    last_set_temperature_activity = GET_TIME();
 
     // Update the set temperature if required
     if (temperature != temperature_set)
@@ -481,13 +517,15 @@ static void touch_interrupt_init(void)
 /**
  * @brief Process touchscreen input and update the set temperature
  *        using the rotary arc tracker.
- * @details Processes touch input following an EVE touch conversion
+ * @details Processes touch input following a touch conversion
  *          complete interrupt. As the touch tag lookup takes a full
  *          display frame, screen coordinates and tag values may not
  *          be synchronised. Physical contact is therefore determined
  *          independently of the touch tag.
  *          Pen-down and pen-up tag transitions are detected before
  *          filtering background and inactive touch regions.
+ *          Releasing a touch initiated on the arc restarts the set
+ *          temperature inactivity timeout.
  * @note The pen-down tag is retained until release. The pen-up tag is
  *       retained until processed by the application or a new tagged
  *       touch begins.
@@ -519,6 +557,10 @@ static void check_touch_input(void)
     // lookup has not yet completed, preventing a false pen-up event
     if (touching && tag_val == 0)
         return;
+
+    /* Restart the set temperature timeout when an arc touch is released */
+    if (!touching && pen_down_tag == arc_touch_tag)
+        last_set_temperature_activity = GET_TIME();
 
     /* Check for pen up and pen down tags */
 
@@ -1588,8 +1630,9 @@ static void render_screen_update(void)
 
 /**
  * @brief Load the display assets, generate the static screen content,
- *        process user inputs, update animations and render the display
- *        when required.
+ *        process user inputs, handle serial communication, check the
+ *        set temperature timeout, update animations and render the
+ *        display when required.
  */
 static void eve_display(void)
 {
@@ -1638,6 +1681,9 @@ static void eve_display(void)
 
         // Process serial communication events from Core 1
         process_serial_events();
+
+        // Check for an unconfirmed set temperature timeout
+        check_set_temperature_timeout();
 
         // Advance the arc fill animation, requesting a full render if required
         animate_arc_fill();

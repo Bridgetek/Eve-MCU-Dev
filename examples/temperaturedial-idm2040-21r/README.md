@@ -10,7 +10,7 @@ The `temperaturedial-idm2040-21r` example demonstrates a simple temperature cont
 
 The example utilises the `touch` and `trig_furman` snippets from the [snippets](../snippets) directory to perform drawing and provide application functionality. The `platform_time` snippet is used to provide timestamps for debug messages and limit the frequency of display frame counter reads.
 
-Support is included for the IDM2040-21R's integrated rotary dial and push-button, alongside touchscreen input. The desired temperature can be adjusted using either the touchscreen or the rotary dial and confirmed using the push-button. The arc indicator represents the set temperature, whilst the arc fill represents the current temperature. The numerical readout scrolls towards the set temperature during adjustment and displays it in green whilst the push-button is pressed. Releasing the push-button confirms the selection, sets the simulated current temperature to the confirmed value and animates the arc fill towards it.
+Support is included for the IDM2040-21R's integrated rotary dial and push-button, alongside touchscreen input. The desired temperature can be adjusted using either the touchscreen or the rotary dial and confirmed using the push-button. The arc indicator represents the set temperature, whilst the arc fill represents the current temperature. The numerical readout scrolls towards the set temperature during adjustment and displays it in green whilst the push-button is pressed. Releasing the push-button confirms the selection, sets the simulated current temperature to the confirmed value and animates the arc fill towards it. If the set temperature is adjusted but not confirmed using the push-button, the numerical readout returns to displaying the current temperature after three seconds of inactivity. The timeout is suspended whilst a touch initiated on the arc or the push-button is held. The selected set temperature is retained when the timeout expires.
 
 Touchscreen input utilises the EVE INT# signal and the touch conversion complete interrupt to process touch input following completed touch sensing cycles. This reduces unnecessary SPI register reads whilst supporting continuous rotary tracking and reliable touch release detection.
 
@@ -196,10 +196,11 @@ The function then generates the static screen content via `generate_static_scree
 
 Each iteration of the main application loop performs the following operations:
 
-- `check_touch_input()` - Processes touch conversion complete interrupts, detects pen-down and pen-up events, and updates the set temperature using the rotary arc tracker.
+- `check_touch_input()` - Processes touch conversion complete interrupts, detects pen-down and pen-up events, updates the set temperature using the rotary arc tracker and restarts the set temperature timeout when an arc touch is released.
 - `check_encoder_button_input()` - Processes rotary encoder movement and push-button events, updating or confirming the set temperature.
 - `send_set_temperature()` - Queues the selected temperature for serial transmission when confirmed by releasing the push-button.
 - `process_serial_events()` - Processes serial communication events received from Core 1, including transmission results and receive errors.
+- `check_set_temperature_timeout()` - Checks for inactivity following set temperature adjustment and returns the numerical readout to displaying the current temperature if the timeout expires without push-button confirmation.
 - `animate_arc_fill()` - Advances the arc fill towards the current temperature.
 - `readout_animation_active()` - Determines whether the numerical readout requires further scrolling to reach the target temperature.
 - `update_temperature_readout()` - Advances the scrolling temperature readout towards the target temperature according to the selected display mode.
@@ -226,7 +227,7 @@ The `check_touch_input()` function handles interrupt detection, pen-down and pen
 
 EVE determines the touch tag by looking up the current touch coordinates in the screen's tag buffer. As this lookup takes a full display frame and touch coordinates are updated continuously, `REG_TOUCH_SCREEN_XY` and `REG_TOUCH_TAG` may not be synchronised. Physical contact is therefore determined independently of the touch tag. The tag is forced to zero when contact is released, and a zero tag whilst contact is maintained is ignored to prevent false pen-up events.
 
-Rotary tracking requires the initial touch to occur within the arc touch region. Temperature adjustment is performed whilst contact remains within this region and the tracker angle is within the permitted arc range.
+Rotary tracking requires the initial touch to occur within the arc touch region. Temperature adjustment is performed whilst contact remains within this region and the tracker angle is within the permitted arc range. The set temperature inactivity timeout is suspended whilst a touch initiated on the arc is maintained, even if the selected temperature is no longer changing or contact moves outside the arc touch region. Releasing the touch restarts the timeout using the retained pen-down tag, ensuring that the full timeout period is available for push-button confirmation.
 
 Touch registers are only read following a conversion complete interrupt, avoiding continuous polling and reducing unnecessary SPI transactions. A `Touch interrupt detected.` debug message is issued when the application processes a conversion complete interrupt.
 
@@ -237,6 +238,18 @@ The `arc_point_gauge()` function uses stencil masks and destination-alpha blendi
 The arc covers 60 to 300 degrees and represents temperatures from 0 to 30°C by default. The range is configurable using `temperature_min` and `temperature_max`, provided the minimum is less than the maximum and both are within the supported numerical readout range of 0 to 99. Negative temperatures and values containing three or more digits would require modifications to the numerical readout implementation. The arc fill follows the simulated current temperature independently of the set temperature indicator.
 
 The numerical readout uses the custom L8 bitmap font. Its colour is sampled from the gradient bitmap at the set temperature indicator during adjustment, or at the current temperature fill endpoint when displaying the current temperature. The readout is displayed in green whilst the push-button is pressed.
+
+#### Set Temperature Timeout
+
+The `check_set_temperature_timeout()` function returns the numerical readout to displaying the current temperature if the selected set temperature has not been confirmed using the push-button following a period of inactivity.
+
+The timeout period is defined by `set_temperature_timeout_ms` (3000 ms by default). The timestamp of the most recent adjustment is maintained in `last_set_temperature_activity` and updated by `update_set_temperature()` whenever the rotary encoder is moved or the set temperature is adjusted using the touchscreen.
+
+The timeout is suspended whilst the push-button is pressed or a touch initiated on the arc is maintained. Releasing an arc touch restarts the timeout, irrespective of whether the touch remains within the arc region at the point of release.
+
+The `show_set_temperature` flag determines whether the timeout is applicable. When the timeout expires, this flag is cleared and a full screen render is requested to restore the current temperature readout and its corresponding gradient colour. The selected set temperature and its arc indicator are retained, and no serial transmission is initiated.
+
+The timeout is checked independently of the display frame rate using millisecond timestamps obtained through the `GET_TIME()` macro. No additional EVE register reads, SPI transactions or hardware timers are required.
 
 #### Display List and Scrolling Optimisation
 
@@ -261,7 +274,7 @@ Unlike full display list renders, direct macro register writes do not wait for a
 
 Rendering requests are processed independently of the frame counter check, with a full render taking priority over a macro-only update. This avoids unnecessary SPI register reads during idle periods, arc fill animation and input-driven full screen updates.
 
-The arc fill advances in steps defined by `arc_fill_step` (256 by default). The vertical spacing between consecutive numbers is the font height plus `readout_gap` (24 pixels by default). During set temperature adjustment, the scrolling step is calculated from the remaining distance divided by `readout_speed_divisor` (24 by default), bounded by a minimum step derived from the arc fill step and a maximum of half the numerical spacing. Increasing the divisor slows scrolling where these limits permit. The current temperature readout follows the arc fill animation, whilst pressing the push-button displays the set temperature immediately without scrolling.
+The arc fill advances in steps defined by `arc_fill_step` (256 by default). The vertical spacing between consecutive numbers is the font height plus `readout_gap` (24 pixels by default). During set temperature adjustment, the scrolling step is calculated from the remaining distance divided by `readout_speed_divisor` (24 by default), bounded by a minimum step derived from the arc fill step and a maximum of half the numerical spacing. Increasing the divisor slows scrolling where these limits permit. The current temperature readout follows the arc fill animation, whilst pressing the push-button displays the set temperature immediately without scrolling. When the set temperature inactivity timeout expires, the numerical readout returns directly to the temperature represented by the current arc fill. If the arc fill is still animating towards the current temperature, the numerical readout continues to follow this animation.
 
 During rapid rotary encoder or touch adjustments, set temperature changes request full display list updates to refresh the arc indicator and readout colour. These updates are processed without waiting for a separate frame counter check, improving responsiveness but potentially increasing the number of full renders. Further full renders may occur after the input stops whilst the readout scrolls through successive numerical pairs. Macro-only updates do not generate a `Screen rendered.` debug message. Instead, a `Scrolling readout vertices updated.` message is issued, allowing full display list renders and standalone macro register updates to be distinguished in the debug output.
 
@@ -355,4 +368,4 @@ This snippet provides functions to perform trigonometry using angles in furmans 
 
 This snippet provides a platform-independent interface for obtaining the elapsed time in milliseconds using the `platform_get_time()` function. Platform-specific implementations allow the same application code to be used across different host platforms without requiring changes to the timing routines.
 
-In this example, the function is used to provide timestamps for debug messages, allowing users to monitor the initialisation sequence and application events. It is also used to limit the frequency of `REG_FRAMES` reads during standalone numerical readout scrolling, preventing unnecessary SPI transactions whilst controlling the animation speed.
+In this example, the function is used to provide timestamps for debug messages, monitor the inactivity period following set temperature adjustment and limit the frequency of `REG_FRAMES` reads during standalone numerical readout scrolling. This allows application timing and animation synchronisation to be managed without introducing additional hardware timers or unnecessary SPI transactions.
