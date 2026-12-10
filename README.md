@@ -700,7 +700,7 @@ The display panel settings **must** be correct for the panel in used otherwise i
 
 #### Parallel RGB Output Colour Depth
 
-The parallel RGB output colour depth can optionally be configured in `EVE_config.h` using `EVE_DISP_OUTBITS`.
+The parallel RGB output colour depth can optionally be configured in `EVE_config.h` or through an external compiler definition using `EVE_DISP_OUTBITS`.
 
 The following output formats are defined in `EVE_defs.h`:
 
@@ -773,7 +773,9 @@ The `EVE_MODULE`, `EVE_DEVICE`, `EVE_PANEL`, `EVE_DISPLAY_RES`, and `EVE_COPRO_M
 
 The `EVE_MODULE` macro is parsed first. Setting this to `EVE_NO_MODULE` will allow one or all of the `EVE_DEVICE`, `EVE_PANEL` and `EVE_DISPLAY_RES` macros to be picked up from the build file C definitions. The `EVE_COPRO_METHOD` is always parsed but ignored if the device type does not support the method.
 
-> **Note:** that the preprocessor may complain if it is asked to change the value of one of the macros. 
+The optional configuration macros `EVE_DISP_OUTBITS`, `EVE_TOUCH_ADDR`, `EVE_TOUCH_TYPE`, `EVE_QSPI_ENABLE`, `EVE_CUSTOM_TOUCH` and `EVE_LCD_INIT` may also be defined externally through compiler definitions, where supported by the selected EVE device and platform.
+
+> **Note:** that the preprocessor may complain if it is asked to change the value of one of the macros.
 
 ## Supported Platforms
 

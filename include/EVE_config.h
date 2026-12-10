@@ -141,7 +141,9 @@
  * #define EVE_DISP_OUTBITS EVE_OUTBITS_RGB888 // 24-bit RGB
  */
 //@{
+#ifndef EVE_DISP_OUTBITS
 #undef EVE_DISP_OUTBITS
+#endif
 //@}
 
 /**
@@ -158,7 +160,9 @@
  *      Please update references accordingly.
  */
 //@{
+#ifndef EVE_QSPI_ENABLE
 #undef EVE_QSPI_ENABLE
+#endif
 //@}
 
 /**
@@ -176,8 +180,13 @@
  *      I2C address or type (BT82X) by defining the value (#define). 
  */
 //@{
+#ifndef EVE_TOUCH_ADDR
 #undef EVE_TOUCH_ADDR
+#endif
+
+#ifndef EVE_TOUCH_TYPE
 #undef EVE_TOUCH_TYPE
+#endif
 //@}
 
 /**
@@ -195,7 +204,9 @@
  *
  */
 //@{
+#ifndef EVE_CUSTOM_TOUCH
 #undef EVE_CUSTOM_TOUCH
+#endif
 //@}
 
 /**
@@ -229,7 +240,9 @@
  *      initialisation is performed.
  */
 //@{
+#ifndef EVE_LCD_INIT
 #undef EVE_LCD_INIT
+#endif
 //@}
 
 #endif /* _EVE_CONFIG_H */
