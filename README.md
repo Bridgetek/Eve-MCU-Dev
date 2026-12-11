@@ -558,7 +558,7 @@ In all cases, the selected module, device and panel settings are resolved in `EV
 
 Where `EVE_MODULE` is selected, it determines the corresponding `EVE_DEVICE` and `EVE_PANEL` and may also enable/disable module-specific features.
 
-Where `EVE_PANEL` is selected, it determines the corresponding `EVE_DISPLAY_RES` and may also enable panel-specific features.
+Where `EVE_PANEL` is selected, it determines the corresponding `EVE_DISPLAY_RES` and may also enable panel-specific features and configure default settings, such as the parallel RGB output colour depth.
 
 `EVE_DISPLAY_RES` is then used to derive the `EVE_DISP_*` timing macro settings used when initialising the EVE display interface.
 
@@ -700,7 +700,9 @@ The display panel settings **must** be correct for the panel in used otherwise i
 
 #### Parallel RGB Output Colour Depth
 
-The parallel RGB output colour depth can optionally be configured in `EVE_config.h` or through an external compiler definition using `EVE_DISP_OUTBITS`.
+Panel-specific RGB output colour depth defaults may be configured in `EVE_settings.h`. These apply whether the panel is selected directly or through a predefined module configuration and may be overridden by explicitly defining `EVE_DISP_OUTBITS`.
+
+If `EVE_DISP_OUTBITS` remains undefined, `REG_OUTBITS` is not written during initialisation and the device-specific hardware default is retained.
 
 The following output formats are defined in `EVE_defs.h`:
 
@@ -727,7 +729,7 @@ When undefined, `REG_OUTBITS` is not written during initialisation and the devic
 | BT815 / BT816 | Yes | Yes | RGB888 |
 | BT817 / BT818 | Yes | Yes | RGB888 |
 
-Selecting RGB888 on a device limited to RGB666 output retains the hardware default. Where only the EVE API is specified, without an individual device type, RGB888 selection retains the device-specific hardware default for EVE1 and EVE2.
+Selecting RGB666 or RGB888 on a device limited to RGB666 output retains the hardware default, avoiding unnecessary register writes.
 
 Additional output formats may be defined in `EVE_defs.h`, provided they are supported by the selected EVE device and display panel.
 
