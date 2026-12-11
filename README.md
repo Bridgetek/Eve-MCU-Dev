@@ -700,7 +700,7 @@ The display panel settings **must** be correct for the panel in used otherwise i
 
 #### Parallel RGB Output Colour Depth
 
-Panel-specific RGB output colour depth defaults may be configured in `EVE_settings.h`. These apply whether the panel is selected directly or through a predefined module configuration and may be overridden by explicitly defining `EVE_DISP_OUTBITS`.
+The parallel RGB output colour depth can optionally be configured in `EVE_config.h` or through an external compiler definition using `EVE_DISP_OUTBITS`. Panel-specific RGB output colour depth defaults may be configured in `EVE_settings.h`. These apply whether the panel is selected directly or through a predefined module configuration and may be overridden by explicitly defining `EVE_DISP_OUTBITS`.
 
 If `EVE_DISP_OUTBITS` remains undefined, `REG_OUTBITS` is not written during initialisation and the device-specific hardware default is retained.
 
