@@ -512,6 +512,16 @@ bool serial_write(IDM2040_21R_SERIAL_PORT port,
     // Verify the local echo and record any transmission errors
     serial_tx_errors = rs485_check_echo(data, length);
 
+    // Invalidate received data if local echo verification fails
+    if (serial_tx_errors)
+    {
+        const uint32_t irq_state = save_and_disable_interrupts();
+
+        rs485_rx.errors |= IDM2040_21R_RX_ECHO_ERROR;
+
+        restore_interrupts(irq_state);
+    }
+
     return (serial_tx_errors == 0);
 }
 

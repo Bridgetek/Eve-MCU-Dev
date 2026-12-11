@@ -68,8 +68,10 @@ typedef enum
 /* CONSTANTS ***********************************************************************/
 
 // Receive error flags, combined per port and cleared on retrieval
+// Receive error flags, combined per port and cleared on retrieval
 #define IDM2040_21R_RX_OVERFLOW   0x01u /**< Software buffer full; newest byte discarded. */
 #define IDM2040_21R_RX_UART_ERROR 0x02u /**< Framing, parity, break or overrun error. */
+#define IDM2040_21R_RX_ECHO_ERROR 0x04u /**< RS485 local echo verification failed. */
 
 // Transmission error flags
 #define IDM2040_21R_TX_NOT_INITIALISED 0x01u

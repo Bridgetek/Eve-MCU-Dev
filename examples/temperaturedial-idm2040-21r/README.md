@@ -24,7 +24,7 @@ The screen is updated only when required by user input, received measurements or
 
 Core 0 handles EVE communications, rendering, user input and application logic. Core 1 handles interrupt-driven UART and RS485 communications, with inter-core queues separating serial transmission and local echo verification from the graphical application.
 
-The `simulate_current_temperature` constant selects simulated or externally supplied current temperatures, whilst serial_port in eve_example.c selects the serial interface (`IDM2040_21R_UART` by default or `IDM2040_21R_RS485`). A serial connection is optional in both simulation modes and can be used to monitor transmitted set point values. When simulation is enabled, no incoming measurements are required. When disabled, the current temperature remains at its initial or last received value until a valid ASCII integer terminated by CR, LF or CRLF is received.
+The `simulate_current_temperature` constant selects simulated or externally supplied current temperatures, whilst `serial_port` in `eve_example.c` selects the serial interface (`IDM2040_21R_UART` by default or `IDM2040_21R_RS485`). A serial connection is optional in both simulation modes and can be used to monitor transmitted set point values. When simulation is enabled, no incoming measurements are required. When disabled, the current temperature remains at its initial or last received value until a valid ASCII integer terminated by CR, LF or CRLF is received.
 
 Debug output is controlled by the `EVE_DEBUG_LEVEL` compile definition in `pico/CMakeLists.txt`. Setting this to `0` (default) disables standard and verbose debug messages whilst retaining error messages, allowing the example to start without a terminal connected to the RP2040's USB Virtual COM port. Set it to `1` to enable standard debug output, requiring a terminal connection before the example starts.
 
@@ -401,6 +401,8 @@ The following functions are provided for use within the main application:
 Transmission requests and communication events carry up to 256 bytes (`SERIAL_ASYNC_DATA_SIZE` in `idm2040_21r_serial_async.h`), matching the RS485 transmission limit. The TX request queue holds eight entries and the event queue holds 32.
 
 On Core 1, `serial_process_rx()` uses `serial_read_with_errors()` to retrieve data and recorded receive errors under the same interrupt protection. On error, buffered data is discarded and a `SERIAL_EVENT_RX_ERROR` event is queued instead of `SERIAL_EVENT_RX_DATA`. This prevents potentially corrupted buffered data from reaching Core 0 and removes separate error processing from the service loop.
+
+RS485 local echo verification failures (timeout or mismatch) additionally set the `IDM2040_21R_RX_ECHO_ERROR` receive-error flag, causing potentially corrupted buffered data to be discarded and the temperature parser to resynchronise.
 
 A successful `serial_async_write()` call indicates queuing, not transmission. Core 0 receives the result through the event queue. Requests are rejected when the TX queue is full; a full event queue defers new transmissions and forwarding of received data and errors until space is available.
 
