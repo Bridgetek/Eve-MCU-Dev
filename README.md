@@ -717,8 +717,6 @@ For example, to configure RGB666 output:
 #define EVE_DISP_OUTBITS EVE_OUTBITS_RGB666
 ```
 
-When undefined, `REG_OUTBITS` is not written during initialisation and the device-specific hardware default is retained.
-
 | EVE Devices | RGB666 | RGB888 | Hardware Default |
 | --- | --- | --- | --- |
 | FT800 / FT801 | Yes | No | RGB666 |
