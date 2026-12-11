@@ -137,6 +137,10 @@ static const uint8_t inactive_tag = 255;
 // Screen coordinate value when no touch is present
 #define TOUCH_SCREEN_NO_TOUCH 0x80008000u
 
+/* EVE interrupt flags */
+
+#define INTERRUPT_FLAGS (EVE_INT_CONVCOMPLETE)
+
 /* Serial communication */
 
 // Select the serial interface used for temperature communication
@@ -532,34 +536,13 @@ static bool check_encoder_button_input(void)
 }
 
 /**
- * @brief Enable EVE touch conversion complete interrupts on INT#.
- */
-static void touch_interrupt_init(void)
-{
-    EVE_DEBUG_PRINTF("[%lu ms] Initialising EVE touch interrupts...\n",
-                     GET_TIME());
-
-    // Disable the EVE interrupt output during configuration
-    EVE_LIB_MemWrite8(EVE_REG_INT_EN, 0);
-
-    // Enable touch conversion complete interrupts only
-    EVE_LIB_MemWrite8(EVE_REG_INT_MASK, EVE_INT_CONVCOMPLETE);
-
-    // Consume any pending touch conversion complete flag
-    EVE_LIB_GetInterrupt(EVE_INT_CONVCOMPLETE);
-
-    // Enable the EVE INT# output
-    EVE_LIB_MemWrite8(EVE_REG_INT_EN, 1);
-}
-
-/**
  * @brief Process touchscreen input and update the set temperature
  *        using the rotary arc tracker.
- * @details Processes touch input following a touch conversion
- *          complete interrupt. As the touch tag lookup takes a full
- *          display frame, screen coordinates and tag values may not
- *          be synchronised. Physical contact is therefore determined
- *          independently of the touch tag.
+ * @details Called by process_eve_interrupts() following a touch
+ *          conversion complete interrupt. As the touch tag lookup
+ *          takes a full display frame, screen coordinates and tag
+ *          values may not be synchronised. Physical contact is
+ *          therefore determined independently of the touch tag.
  *          Pen-down and pen-up tag transitions are detected before
  *          filtering background and inactive touch regions.
  *          Releasing a touch initiated on the arc restarts the set
@@ -570,16 +553,8 @@ static void touch_interrupt_init(void)
  * @note Rotary tracking requires the initial touch to occur on the arc
  *       and the current touch tag to remain within the arc region.
  */
-static void check_touch_input(void)
+static void process_touch_input(void)
 {
-    // Check for a touch conversion complete interrupt
-    const bool touch_interrupt = (EVE_LIB_Int() == 0) &&
-                                 EVE_LIB_GetInterrupt(EVE_INT_CONVCOMPLETE);
-
-    // Only process touch input following a completed touch conversion
-    if (!touch_interrupt)
-        return;
-
     EVE_DEBUG_PRINTF("[%lu ms] Touch interrupt detected.\n", GET_TIME());
 
     // Determine physical contact independently of the touch tag,
@@ -665,6 +640,55 @@ static void check_touch_input(void)
             EVE_DEBUG_PRINTF("[%lu ms] Arc tracker updated set temperature, tag: %u, value: %d.\n",
                              GET_TIME(), (unsigned int)arc_touch_tag, value);
         }
+    }
+}
+
+/* EVE interrupt handling */
+
+/**
+ * @brief Configure and enable the selected EVE interrupts on INT#.
+ * @details Configures the interrupt mask using INTERRUPT_FLAGS and
+ *          consumes any pending configured interrupt flags before
+ *          enabling the EVE interrupt output.
+ */
+static void eve_interrupt_init(void)
+{
+    EVE_DEBUG_PRINTF("[%lu ms] Initialising EVE interrupts...\n",
+                     GET_TIME());
+
+    // Disable the EVE interrupt output during configuration
+    EVE_LIB_MemWrite8(EVE_REG_INT_EN, 0);
+
+    // Enable configured interrupts only
+    EVE_LIB_MemWrite8(EVE_REG_INT_MASK, INTERRUPT_FLAGS);
+
+    // Consume any pending configured interrupt flags
+    EVE_LIB_GetInterrupt(INTERRUPT_FLAGS);
+
+    // Enable the EVE INT# output
+    EVE_LIB_MemWrite8(EVE_REG_INT_EN, 1);
+}
+
+/**
+ * @brief Check and process the configured EVE interrupt flags.
+ * @details Checks the active-low INT# signal before retrieving the
+ *          configured interrupt flags to minimise SPI transactions.
+ *          Each returned flag is checked independently and the
+ *          corresponding processing function is called.
+ */
+static void process_eve_interrupts(void)
+{
+    // Only read the interrupt flags when INT# is asserted
+    if (EVE_LIB_Int() != 0)
+        return;
+
+    // Retrieve and consume the configured interrupt flags
+    const uint8_t flags = EVE_LIB_GetInterrupt(INTERRUPT_FLAGS);
+
+    // Process touch conversion complete interrupt
+    if (flags & EVE_INT_CONVCOMPLETE)
+    {
+        process_touch_input();
     }
 }
 
@@ -1656,9 +1680,10 @@ static bool generate_static_screen_contents(uint32_t ram_g_start)
 }
 
 /**
- * @brief Generate and render the display list, including the selected
- *        set temperature indicator, confirmed set point value,
- *        current temperature fill and scrolling temperature readout.
+ * @brief Load the display assets, generate the static screen content,
+ *        configure EVE interrupts, process pending interrupts and user
+ *        inputs, handle serial communication, check the set temperature
+ *        timeout, update animations and render the display when required.
  */
 static void render_screen_update(void)
 {
@@ -1789,8 +1814,8 @@ static void eve_display(void)
     EVE_DEBUG_PRINTF("[%lu ms] Initial application screen render...\n", GET_TIME());
     render_screen_update();
 
-    // Configure and enable touchscreen interrupts
-    touch_interrupt_init();
+    // Configure and enable EVE interrupts
+    eve_interrupt_init();
 
     // Initialise frame synchronisation for macro-based readout updates
     uint32_t last_frame = EVE_LIB_MemRead32(EVE_REG_FRAMES);
@@ -1798,8 +1823,8 @@ static void eve_display(void)
 
     do
     {
-        // Check for touches on the screen
-        check_touch_input();
+        // Process pending EVE interrupts
+        process_eve_interrupts();
 
         // Read rotary encoder and button inputs and queue the set
         // temperature for transmission when confirmed via button release

@@ -14,7 +14,7 @@ The touchscreen and integrated rotary dial adjust the selected set temperature, 
 
 After three seconds of inactivity by default (set via `set_temperature_timeout_ms`) without confirmation, the numerical readout returns to displaying the current temperature. The timeout is suspended whilst a touch initiated on the arc or the push-button is held. The selected temperature, arc indicator and confirmed set point remain unchanged.
 
-Touchscreen input uses EVE INT# and the touch conversion complete interrupt, reducing SPI register reads whilst supporting continuous rotary tracking and reliable touch release detection.
+Touchscreen input uses EVE INT# and the touch conversion complete interrupt, reducing SPI register reads whilst supporting continuous rotary tracking and reliable touch release detection. The `INTERRUPT_FLAGS` macro selects the enabled EVE interrupt sources, with interrupt processing separated from touchscreen handling to support additional interrupt sources.
 
 As demonstrated in the [colourpicker](../colourpicker) example, RGB565 gradient colours are read directly from the bitmap so the numerical readout reflects the corresponding arc colour.
 
@@ -77,7 +77,7 @@ The separate `assets` directory at the example root contains the source image an
 | File/Folder | Description |
 | --- | --- |
 | [README.md](README.md) | This file |
-| [common/eve_example.c](common/eve_example.c) | Example application source code, EVE interrupt-based touchscreen handling and user interface rendering routines |
+| [common/eve_example.c](common/eve_example.c) | Main application logic, EVE interrupt handling, user input processing, temperature management, serial communication and user interface rendering |
 | [common/eve_example.h](common/eve_example.h) | Example application header and required library includes |
 | [common/assets/eve_assets.c](common/assets/eve_assets.c) | Asset properties, RAM_G allocation and asset loading routines |
 | [common/assets/eve_assets.h](common/assets/eve_assets.h) | Asset structure definitions, declarations and asset loading function prototype |
@@ -187,11 +187,12 @@ The `idm2040_21r_serial_async_init()` function initialises the inter-core queues
 
 After hardware initialisation, `eve_display()` calls `eve_load_assets(0)` to load the RGB565 gradient and L8 font into EVE RAM_G. The returned address is used for the static screen content.
 
-`generate_static_screen_contents()` generates the static display list, and the arc fill and readout are initialised from the current temperature. `render_screen_update()` renders the first screen before `touch_interrupt_init()` enables touch interrupts. The initial frame counter and polling timestamp are recorded before entering the Core 0 main loop; both render flags are initially false.
+`generate_static_screen_contents()` generates the static display list, and the arc fill and readout are initialised from the current temperature. `render_screen_update()` renders the first screen before `eve_interrupt_init()` configures and enables the selected EVE interrupts. The initial frame counter and polling timestamp are recorded before entering the Core 0 main loop; both render flags are initially false.
 
 The main application loop uses the following functions:
 
-- `check_touch_input()` - Processes touch conversion complete interrupts, detects pen-down/up events, adjusts the set temperature using the rotary tracker and restarts the timeout on arc touch release.
+- `process_eve_interrupts()` - Checks INT# and retrieves the configured EVE interrupt flags when asserted, calling the corresponding processing functions.
+- `process_touch_input()` - Processes completed touch conversions, detects pen-down/up events, adjusts the set temperature using the rotary tracker and restarts the timeout on arc touch release.
 - `check_encoder_button_input()` - Handles encoder movement and push-button events, confirming the set point on release and updating the current temperature if simulation is enabled.
 - `send_confirmed_temperature()` - Queues the confirmed set temperature for serial transmission when the push-button is released.
 - `process_serial_events()` - Processes serial communication events received from Core 1, including transmission results, received temperature measurements and receive errors.
@@ -218,19 +219,30 @@ Application debug messages use timestamps obtained through `GET_TIME()`. The deb
 [522 ms] Graphical state initialised: Temperature: 0, arc fill: 0, readout position: 0.
 [523 ms] Initial application screen render...
 [524 ms] Screen rendered.
-[525 ms] Initialising EVE touch interrupts...
+[525 ms] Initialising EVE interrupts...
 ```
 
-#### Touchscreen Input
+#### EVE Interrupts and Touchscreen Input
 
 The example utilises the active-low EVE INT# signal and the `EVE_INT_CONVCOMPLETE` interrupt to process touchscreen input on Core 0. Interrupt flag management is enabled through `EVE_MANAGE_INTERRUPTS` in `EVE_config.h`, independently of the `EVE_COPRO_INT` method.
 
-The first render establishes the touch tags and rotary tracker before `touch_interrupt_init()` enables touch conversion complete interrupts.
+The `INTERRUPT_FLAGS` macro in `eve_example.c` defines the enabled EVE interrupt sources:
 
-The `check_touch_input()` function handles interrupt detection, pen-down and pen-up events, and rotary tracking using:
+```c
+#define INTERRUPT_FLAGS (EVE_INT_CONVCOMPLETE)
+```
 
-- `EVE_LIB_Int()` - Checks the INT# signal.
-- `EVE_LIB_GetInterrupt()` - Retrieves and clears the conversion complete interrupt flag.
+The first render establishes the touch tags and rotary tracker before `eve_interrupt_init()` configures the interrupt mask, consumes any pending configured interrupt flags and enables the EVE INT# output.
+
+The `process_eve_interrupts()` function is called during each main loop iteration and utilises:
+
+- `EVE_LIB_Int()` - Checks whether the active-low INT# signal is asserted.
+- `EVE_LIB_GetInterrupt()` - Retrieves and consumes pending interrupt flags matching the configured mask, retaining unrequested pending flags in the software interrupt cache.
+
+During main loop processing, the interrupt flag register is read only when INT# is asserted, minimising unnecessary SPI transactions. Each returned interrupt flag is checked independently, allowing additional interrupt sources to be enabled and handled through their respective processing functions.
+
+When the `EVE_INT_CONVCOMPLETE` flag is set, `process_touch_input()` handles pen-down and pen-up events and rotary tracking using:
+
 - `REG_TOUCH_SCREEN_XY` - Determines whether physical contact is present.
 - `REG_TOUCH_TAG` - Identifies the touched region.
 - `REG_TRACKER` - Provides the rotary tracker angle.
@@ -239,7 +251,7 @@ EVE looks up touch coordinates in the screen tag buffer, which takes a full disp
 
 Rotary tracking starts only when the initial touch is within the arc region. Adjustment requires contact within that region and a permitted tracker angle. The inactivity timeout remains suspended throughout a touch initiated on the arc, even if the temperature stops changing or contact moves outside the region. On release, the retained pen-down tag restarts the timeout, allowing the full period for confirmation.
 
-Touch registers are read only after a conversion complete interrupt. Example debug output from `check_touch_input()` (intermediate events omitted):
+Touch registers are read only after a conversion complete interrupt. Example debug output from `process_touch_input()` (intermediate events omitted):
 
 ```text
 [1200 ms] Touch interrupt detected.
@@ -293,7 +305,7 @@ These messages report equality of the application temperatures, not completion o
 
 `check_set_temperature_timeout()` restores the current temperature readout if the selection is not confirmed before the inactivity timeout.
 
-The timeout is defined by `set_temperature_timeout_ms` (3000 ms by default). The timestamp `last_set_temperature_activity` is updated by `update_set_temperature()` on rotary encoder movement or a changed touchscreen selection, and by `check_touch_input()` on arc touch release.
+The timeout is defined by `set_temperature_timeout_ms` (3000 ms by default). The timestamp `last_set_temperature_activity` is updated by `update_set_temperature()` on rotary encoder movement or a changed touchscreen selection, and by `process_touch_input()` on arc touch release.
 
 The timeout is suspended whilst the push-button is pressed or a touch initiated on the arc is maintained. Releasing an arc touch restarts the timeout, irrespective of whether the touch remains within the arc region at the point of release.
 
@@ -379,7 +391,7 @@ The serial communication driver provides the following functions:
 - `serial_read()` - Non-blocking read of the selected receive buffer; does not retrieve or clear error flags.
 - `serial_read_with_errors()` - Non-blocking read with optional retrieval and clearing of receive error flags under the same interrupt protection. With error retrieval enabled, recorded errors cause buffered data to be discarded.
 - `serial_write()` - Blocking transmission on the selected interface, reporting success or failure and verifying the local echo for RS485.
-- `serial_get_rx_errors()` - Retrieves and clears accumulated receive error flags (buffer overflow and UART errors) without discarding buffered data.
+- `serial_get_rx_errors()` - Retrieves and clears accumulated receive error flags (buffer overflow, UART errors and RS485 local echo verification failures) without discarding buffered data.
 - `serial_get_tx_errors()` - Retrieves the error flags associated with the most recent transmission attempt, including invalid parameters, pending RS485 receive data and local echo verification failures.
 
 Use `IDM2040_21R_UART` or `IDM2040_21R_RS485` to select the interface for read, write and error reporting functions.
