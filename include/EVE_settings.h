@@ -526,6 +526,11 @@
 // DP-0501-11A WVGA (Resistive)
 #define EVE_DISPLAY_RES EVE_WVGA
 
+// Set the default RGB output colour depth for this panel.
+#ifndef EVE_DISP_OUTBITS
+#define EVE_DISP_OUTBITS EVE_OUTBITS_RGB666
+#endif
+
 #elif EVE_PANEL == EVE_DP_0502_11A
 // DP-0502-11A WQVGA (Resistive)
 #define EVE_DISPLAY_RES EVE_WQVGA
@@ -814,9 +819,8 @@
 /**
  * @brief Validate the parallel RGB output colour depth.
  * @details If EVE_DISP_OUTBITS is defined, retain the hardware default
- *      for FT80x, FT810/1 and BT880/1 when RGB666 or RGB888 is selected.
- *      For generic EVE1 and EVE2 Arduino libraries, RGB888 selection
- *      retains the device-specific hardware default.
+ *      when RGB888 is selected or when RGB666 is selected on FT80x,
+ *      FT810/1 and BT880/1 devices.
  *      Other user-defined values are unaffected.
  *      EVE_DISP_OUTBITS is always undefined for EVE5.
  *
@@ -824,24 +828,19 @@
  */
 //@{
 #if defined(EVE_DISP_OUTBITS)
-    #if defined(EVE_DEVICE)
-        // Retain the hardware default on devices limited to RGB666 output.
+    // Retain the hardware default when RGB888 is selected.
+    #if (EVE_DISP_OUTBITS == EVE_OUTBITS_RGB888)
+        #undef EVE_DISP_OUTBITS
+    #elif defined(EVE_DEVICE)
+        // Avoid redundant RGB666 writes on devices limited to RGB666 output.
         #if (EVE_DEVICE == EVE_FT800) || (EVE_DEVICE == EVE_FT801) || \
             (EVE_DEVICE == EVE_FT810) || (EVE_DEVICE == EVE_FT811) || \
             (EVE_DEVICE == EVE_BT880) || (EVE_DEVICE == EVE_BT881)
-            #if (EVE_DISP_OUTBITS == EVE_OUTBITS_RGB666) || \
-                (EVE_DISP_OUTBITS == EVE_OUTBITS_RGB888)
+            #if (EVE_DISP_OUTBITS == EVE_OUTBITS_RGB666)
                 #undef EVE_DISP_OUTBITS
             #endif
         #endif
-    #else
-        // Retain the hardware default for EVE1 and EVE2 Arduino builds.
-        #if (EVE_DISP_OUTBITS == EVE_OUTBITS_RGB888)
-            #if IS_EVE_API(1, 2)
-                #undef EVE_DISP_OUTBITS
-            #endif
-        #endif
-    #endif // defined(EVE_DEVICE)
+    #endif
 
     // BT82x devices use separate LVDS scanout format settings instead of REG_OUTBITS.
     #if IS_EVE_API(5)

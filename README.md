@@ -727,7 +727,7 @@ For example, to configure RGB666 output:
 | BT815 / BT816 | Yes | Yes | RGB888 |
 | BT817 / BT818 | Yes | Yes | RGB888 |
 
-Selecting RGB666 or RGB888 on a device limited to RGB666 output retains the hardware default, avoiding unnecessary register writes.
+Selecting RGB888 on any device, or RGB666 on a device limited to RGB666 output, retains the device-specific hardware default, avoiding unnecessary register writes.
 
 Additional output formats may be defined in `EVE_defs.h`, provided they are supported by the selected EVE device and display panel.
 

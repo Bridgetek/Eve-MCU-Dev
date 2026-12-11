@@ -275,7 +275,7 @@ For example, to configure RGB666 output:
 
 When undefined, the device-specific reset value of `REG_OUTBITS` is retained.
 
-For EVE2 Arduino libraries, selecting RGB888 retains the device-specific hardware default to accommodate differences in IC output capabilities.
+Selecting RGB888 retains the device-specific hardware default, avoiding unnecessary register writes.
 
 #endif
 
