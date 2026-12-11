@@ -50,11 +50,11 @@
 #include "idm2040_21r_serial.h"
 
 /* Include required Pico SDK headers */
-#include <pico/time.h>
-#include <hardware/gpio.h>
-#include <hardware/uart.h>
-#include <hardware/irq.h>
-#include <hardware/sync.h>
+#include "pico/time.h"
+#include "hardware/gpio.h"
+#include "hardware/uart.h"
+#include "hardware/irq.h"
+#include "hardware/sync.h"
 
 /* Include the EVE macros and settings derived from the EVE configuration */
 #include <EVE_settings.h>
@@ -201,15 +201,16 @@ static uint32_t serial_uart_init(uart_inst_t *uart, uint32_t baud,
     // Disable the UART interrupt during configuration
     irq_set_enabled(irq, false);
 
-    // Hold the RX input high when no external device is connected
+    // Hold the serial pins high before configuring the UART
+    gpio_pull_up(tx_pin);
     gpio_pull_up(rx_pin);
+
+    // Initialise the UART peripheral
+    const uint32_t actual_baud = uart_init(uart, baud);
 
     // Configure the transmit and receive GPIO functions
     gpio_set_function(tx_pin, GPIO_FUNC_UART);
     gpio_set_function(rx_pin, GPIO_FUNC_UART);
-
-    // Initialise the UART peripheral
-    const uint32_t actual_baud = uart_init(uart, baud);
 
     // Disable hardware flow control
     uart_set_hw_flow(uart, false, false);
@@ -304,16 +305,28 @@ static SERIAL_RX_BUFFER *serial_rx_buffer(IDM2040_21R_SERIAL_PORT port)
 }
 
 /**
- * @brief Read and consume available bytes without waiting for more data.
+ * @brief Read received data and optionally retrieve accumulated receive errors.
+ * @details When error retrieval is enabled, accumulated receive errors
+ *          are retrieved and cleared under the same interrupt protection
+ *          as the receive buffer. If errors are detected, buffered data
+ *          is discarded instead of being returned.
  * @param port Serial interface.
- * @param[out] data Destination buffer.
+ * @param[out] data Destination buffer with room for length bytes.
  * @param length Maximum number of bytes to read.
- * @return Number of bytes copied, or zero if unavailable or invalid.
- * @note Returns raw bytes, not necessarily complete messages or strings.
+ * @param[out] errors Accumulated receive error flags, or NULL to disable
+ *                   error retrieval and buffer discarding.
+ * @return Number of bytes read, or zero if unavailable, invalid or discarded.
+ * @note Returns raw bytes without a string terminator or message framing.
  */
-size_t serial_read(IDM2040_21R_SERIAL_PORT port, uint8_t *data, size_t length)
+size_t serial_read_with_errors(IDM2040_21R_SERIAL_PORT port,
+                               uint8_t *data, size_t length,
+                               uint32_t *errors)
 {
     SERIAL_RX_BUFFER *rx = serial_rx_buffer(port);
+
+    // Initialise the returned error flags
+    if (errors)
+        *errors = 0;
 
     // Validate the serial interface and destination buffer
     if (!serial_initialised || !rx || !data)
@@ -321,13 +334,30 @@ size_t serial_read(IDM2040_21R_SERIAL_PORT port, uint8_t *data, size_t length)
 
     size_t count = 0;
 
-    // Mask local interrupts to prevent concurrent updates by the RX ISR
+    // Protect the receive buffer and error flags from the RX ISR
     const uint32_t irq_state = save_and_disable_interrupts();
 
-    // Consume available bytes until the destination or ring buffer is exhausted
+    // Retrieve and clear accumulated receive errors
+    if (errors)
+    {
+        *errors = rx->errors;
+        rx->errors = 0;
+
+        // Discard potentially corrupted buffered data
+        if (*errors)
+        {
+            rx->tail = rx->head;
+
+            restore_interrupts(irq_state);
+            return 0;
+        }
+    }
+
+    // Consume available bytes until the destination or buffer is exhausted
     while (count < length && rx->tail != rx->head)
     {
         data[count++] = rx->data[rx->tail];
+
         // Advance and wrap the read position
         rx->tail = (rx->tail + 1u) & RX_BUFFER_MASK;
     }
@@ -336,6 +366,24 @@ size_t serial_read(IDM2040_21R_SERIAL_PORT port, uint8_t *data, size_t length)
     restore_interrupts(irq_state);
 
     return count;
+}
+
+/**
+ * @brief Read and consume available received bytes without blocking.
+ * @param port Serial interface.
+ * @param[out] data Destination buffer with room for length bytes.
+ * @param length Maximum number of bytes to read.
+ * @return Number of bytes read, or zero if unavailable or invalid.
+ * @note Returns raw bytes without a string terminator or message framing.
+ *       Read regularly to avoid overflowing the 511-byte usable RX buffer.
+ * @note Does not retrieve or clear receive error flags, or discard
+ *       buffered data when receive errors are detected.
+ * @see serial_read_with_errors()
+ * @see serial_get_rx_errors()
+ */
+size_t serial_read(IDM2040_21R_SERIAL_PORT port, uint8_t *data, size_t length)
+{
+    return serial_read_with_errors(port, data, length, NULL);
 }
 
 /**

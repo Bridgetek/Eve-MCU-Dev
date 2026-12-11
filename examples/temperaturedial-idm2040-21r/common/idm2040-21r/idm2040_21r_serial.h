@@ -99,8 +99,27 @@ bool idm2040_21r_serial_init(uint32_t uart_baud, uint32_t rs485_baud);
  * @return Number of bytes read, or zero if unavailable or invalid.
  * @note Returns raw bytes without a string terminator or message framing.
  *       Read regularly to avoid overflowing the 511-byte usable RX buffer.
+ * @note Does not retrieve or clear receive error flags, or discard
+ *       buffered data when receive errors are detected.
+ * @see serial_read_with_errors()
+ * @see serial_get_rx_errors()
  */
 size_t serial_read(IDM2040_21R_SERIAL_PORT port, uint8_t *data, size_t length);
+
+/**
+ * @brief Read received data and optionally retrieve accumulated receive errors.
+ * @param port Serial interface.
+ * @param[out] data Destination buffer with room for length bytes.
+ * @param length Maximum number of bytes to read.
+ * @param[out] errors Accumulated receive error flags, or NULL to disable
+ *                   error retrieval and buffer discarding.
+ * @return Number of bytes read, or zero if unavailable, invalid or discarded.
+ * @note When error retrieval is enabled, error flags are retrieved and
+ *       cleared under the same interrupt protection as receive buffer access.
+ *       Buffered data is discarded if receive errors are detected.
+ * @note Returns raw bytes without a string terminator or message framing.
+ */
+size_t serial_read_with_errors(IDM2040_21R_SERIAL_PORT port, uint8_t *data, size_t length, uint32_t *errors);
 
 /**
  * @brief Transmit data and wait for completion, including RS485 echo checking.

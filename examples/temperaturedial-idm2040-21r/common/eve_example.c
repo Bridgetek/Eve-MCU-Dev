@@ -85,6 +85,9 @@ static const int temperature_max = 30;
 // Inactivity timeout for displaying the unconfirmed set temperature
 static const uint32_t set_temperature_timeout_ms = 3000u;
 
+// Enable simulated current temperature updates
+static const bool simulate_current_temperature = true;
+
 /* Screen geometry */
 
 // Set pixel precision to 1/16th of a pixel on EVE1
@@ -137,7 +140,7 @@ static const uint8_t inactive_tag = 255;
 /* Serial communication */
 
 // Select the serial interface used for temperature communication
-static const IDM2040_21R_SERIAL_PORT serial_port = IDM2040_21R_RS485;
+static const IDM2040_21R_SERIAL_PORT serial_port = IDM2040_21R_UART;
 
 // Configure the serial interface baud rates
 static const uint32_t uart_baud = 9600;
@@ -271,7 +274,10 @@ static void update_set_temperature(int temperature)
 
 /**
  * @brief Update the current temperature and its arc fill target.
- *
+ * @details Limits the supplied temperature to the permitted range and
+ *          requests a screen update when the current temperature changes.
+ *          Generates a debug message when the current temperature changes
+ *          to match the confirmed set point.
  * @param temperature Current measured or simulated temperature in degrees Celsius.
  */
 static void update_current_temperature(int temperature)
@@ -283,8 +289,17 @@ static void update_current_temperature(int temperature)
     if (temperature != temperature_current)
     {
         temperature_current = temperature;
+
+        // Report when the current temperature reaches the confirmed set point
+        if (temperature_current == temperature_confirmed)
+        {
+            EVE_DEBUG_PRINTF("[%lu ms] Current temperature reached set point: %d\n",
+                            GET_TIME(), temperature_current);
+        }
+
         // Update arc fill target
         arc_fill_target = temperature_to_arc_value(temperature_current);
+
         // Request a screen update
         screen_render = true;
     }
@@ -459,11 +474,13 @@ static void animate_arc_fill(void)
 
 /**
  * @brief Process rotary encoder and push-button inputs.
- * @details Updates the selected set temperature, confirms the selection
- *          on button release and simulates the current temperature
- *          reaching the confirmed set point.
- * @return True if the set temperature has been confirmed by releasing
- *         the push-button, otherwise false.
+ * @details Updates the selected set temperature and confirms the selection
+ *          on button release. When current temperature simulation is enabled,
+ *          the current temperature is updated to the confirmed set point.
+ *          Generates a debug message if the current temperature already
+ *          matches the confirmed set point.
+ * @return True if the push-button has been released and the selected
+ *         set temperature confirmed, otherwise false.
  */
 static bool check_encoder_button_input(void)
 {
@@ -494,8 +511,16 @@ static bool check_encoder_button_input(void)
         {
             temperature_confirmed = temperature_set;
 
-            // Simulate the current temperature reaching the confirmed set temperature
-            update_current_temperature(temperature_confirmed);
+            // Report if the confirmed set point matches the current temperature
+            if (temperature_confirmed == temperature_current)
+            {
+                EVE_DEBUG_PRINTF("[%lu ms] Current temperature matches confirmed set point: %d\n",
+                                GET_TIME(), temperature_current);
+            }
+
+            // Simulate the current temperature when enabled
+            if (simulate_current_temperature)
+                update_current_temperature(temperature_confirmed);
         }
 
         // Request a screen update
@@ -649,13 +674,15 @@ static void check_touch_input(void)
  * @brief Queue the confirmed set temperature for transmission on Core 1.
  * @note The temperature is transmitted as an ASCII string terminated
  *       with a carriage return and line feed.
+ * @note Transmission is independent of the current temperature and
+ *       whether current temperature simulation is enabled.
  */
-static void send_set_temperature(void)
+static void send_confirmed_temperature(void)
 {
     char data[16];
 
     // Convert the confirmed set temperature to an ASCII string
-    const int length = snprintf(data, sizeof(data), "%d\r\n", temperature_set);
+    const int length = snprintf(data, sizeof(data), "%d\r\n", temperature_confirmed);
 
     // Validate the formatted string length
     if (length <= 0 || (size_t)length >= sizeof(data))
@@ -667,7 +694,7 @@ static void send_set_temperature(void)
         EVE_DEBUG_PRINTF("[%lu ms] Set temperature transmission queued on %s, value: %d\n",
                          GET_TIME(),
                          (serial_port == IDM2040_21R_UART) ? "UART" : "RS485",
-                         temperature_set);
+                         temperature_confirmed);
     }
     else
     {
@@ -678,7 +705,81 @@ static void send_set_temperature(void)
 }
 
 /**
+ * @brief Process incoming ASCII current temperature measurements.
+ * @details Accumulates numerical characters across serial receive events
+ *          and updates the current temperature when a valid integer
+ *          terminated by a carriage return or line feed is received.
+ *          Valid measurements are reported through debug output.
+ *          Invalid or out-of-range messages are discarded until the next
+ *          line terminator. Receive error events invalidate the accumulated
+ *          measurement until the next line terminator is received.
+ * @param event Serial receive data or receive error event.
+ * @note Only processes the selected serial interface when
+ *       current temperature simulation is disabled.
+ */
+static void process_serial_rx_data(const SERIAL_EVENT *event)
+{
+    enum { RX_EMPTY = -1, RX_INVALID = -2 };
+
+    static int temperature = RX_EMPTY;
+
+    // Ignore received data when simulation is enabled or from unused interfaces
+    if (simulate_current_temperature || event->port != serial_port)
+        return;
+
+    // Invalidate the accumulated measurement following a receive error
+    if (event->type == SERIAL_EVENT_RX_ERROR)
+    {
+        temperature = RX_INVALID;
+        return;
+    }
+
+    // Process received characters
+    for (size_t i = 0; i < event->length; i++)
+    {
+        const uint8_t c = event->data[i];
+
+        // Process a complete temperature message
+        if (c == '\r' || c == '\n')
+        {
+            if (temperature >= temperature_min &&
+                temperature <= temperature_max)
+            {
+                // Report the received current temperature
+                EVE_DEBUG_PRINTF("[%lu ms] Current temperature received on %s, value: %d\n",
+                                 GET_TIME(),
+                                 event->port == IDM2040_21R_UART ? "UART" : "RS485",
+                                 temperature);
+
+                update_current_temperature(temperature);
+            }
+
+            temperature = RX_EMPTY;
+        }
+        // Accumulate numerical characters
+        else if (temperature != RX_INVALID && c >= '0' && c <= '9')
+        {
+            if (temperature == RX_EMPTY)
+                temperature = 0;
+
+            temperature = (temperature * 10) + (c - '0');
+
+            if (temperature > temperature_max)
+                temperature = RX_INVALID;
+        }
+        else
+        {
+            temperature = RX_INVALID;
+        }
+    }
+}
+
+/**
  * @brief Process serial communication events received from Core 1.
+ * @details Processes transmission results, incoming current temperature
+ *          measurements and accumulated receive errors on Core 0.
+ *          A maximum of eight events are processed per application
+ *          iteration to limit the impact on display updates.
  */
 static void process_serial_events(void)
 {
@@ -702,13 +803,14 @@ static void process_serial_events(void)
         }
         else if (event.type == SERIAL_EVENT_RX_DATA)
         {
-            // Received data is not used by this example.
-            // A function could be implemented here to process external temperature
-            // measurements, device responses or incoming control commands, e.g.:
-            // process_serial_rx_data(event.port, event.data, event.length);
+            // Process incoming current temperature measurements
+            process_serial_rx_data(&event);
         }
         else if (event.type == SERIAL_EVENT_RX_ERROR)
         {
+            // Discard any incomplete temperature message
+            process_serial_rx_data(&event);
+
             // Report accumulated receive errors
             EVE_DEBUG_ERROR("[%lu ms] ERROR: %s receive error: 0x%02lX.\n",
                             GET_TIME(),
@@ -1702,7 +1804,7 @@ static void eve_display(void)
         // Read rotary encoder and button inputs and queue the set
         // temperature for transmission when confirmed via button release
         if (check_encoder_button_input())
-            send_set_temperature();
+            send_confirmed_temperature();
 
         // Process serial communication events from Core 1
         process_serial_events();

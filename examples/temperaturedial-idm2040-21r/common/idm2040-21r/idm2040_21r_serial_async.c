@@ -50,11 +50,11 @@
 #include <string.h>
 
 /* Include required Pico SDK headers */
-#include <pico/multicore.h>
-#include <pico/util/queue.h>
-#include <pico/time.h>
-#include <hardware/irq.h>
-#include <hardware/sync.h>
+#include "pico/multicore.h"
+#include "pico/util/queue.h"
+#include "pico/time.h"
+#include "hardware/irq.h"
+#include "hardware/sync.h"
 
 /* Include the EVE macros and settings derived from the EVE configuration */
 #include <EVE_settings.h>
@@ -139,50 +139,38 @@ static void serial_process_tx(void)
 }
 
 /**
- * @brief Forward available received bytes to Core 0.
+ * @brief Forward received data or accumulated receive errors to Core 0.
  * @param port Serial interface.
  * @note Receive events do not necessarily represent complete messages.
+ *       Buffered data is discarded when receive errors are detected.
  */
 static void serial_process_rx(IDM2040_21R_SERIAL_PORT port)
 {
-    // Retain buffered data if the event queue is full; RX may still overflow
-    if (queue_is_full(&event_queue))
-        return;
-
-    // Identify the interface associated with the received data
-    SERIAL_EVENT event = {0};
-
-    event.type = SERIAL_EVENT_RX_DATA;
-    event.port = port;
-
-    // Read up to one event payload without waiting for additional data
-    event.length = serial_read(port, event.data, sizeof(event.data));
-
-    // Forward an event only when received bytes are available
-    if (event.length)
-        queue_add_blocking(&event_queue, &event);
-}
-
-/**
- * @brief Forward accumulated receive error flags to Core 0.
- * @param port Serial interface.
- */
-static void serial_process_errors(IDM2040_21R_SERIAL_PORT port)
-{
-    // Ensure errors can be reported before reading and clearing the flags
+    // Retain buffered data and errors if the event queue is full
     if (queue_is_full(&event_queue))
         return;
 
     SERIAL_EVENT event = {0};
 
-    event.type = SERIAL_EVENT_RX_ERROR;
     event.port = port;
-    // Retrieve and clear the accumulated error flags for this interface
-    event.errors = serial_get_rx_errors(port);
 
-    // Forward an event only when errors have occurred
+    // Retrieve received data and accumulated errors atomically
+    event.length = serial_read_with_errors(port,
+                                          event.data,
+                                          sizeof(event.data),
+                                          &event.errors);
+
+    // Forward receive errors or available data
     if (event.errors)
+    {
+        event.type = SERIAL_EVENT_RX_ERROR;
         queue_add_blocking(&event_queue, &event);
+    }
+    else if (event.length)
+    {
+        event.type = SERIAL_EVENT_RX_DATA;
+        queue_add_blocking(&event_queue, &event);
+    }
 }
 
 /**
@@ -213,13 +201,9 @@ static void serial_core1_entry(void)
         // Process at most one queued transmission per iteration
         serial_process_tx();
 
-        // Forward available received data from both interfaces
+        // Forward received data or accumulated receive errors
         serial_process_rx(IDM2040_21R_UART);
         serial_process_rx(IDM2040_21R_RS485);
-
-        // Forward accumulated errors from both interfaces
-        serial_process_errors(IDM2040_21R_UART);
-        serial_process_errors(IDM2040_21R_RS485);
 
         // Avoid alarm-based delays while allowing UART receive interrupts
         busy_wait_us_32(SERIAL_SERVICE_US);
