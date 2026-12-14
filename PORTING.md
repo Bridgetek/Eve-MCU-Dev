@@ -121,7 +121,7 @@ git submodule update --init --recursive
 ```
 
 > **Note:** EVE-MCU-Dev currently utilises submodules for USB based host implementations with 
-external driver dependencies; [FT4222][lib4222-c], [MPSSE][libmpsse-c]. A submodule is also 
+external driver dependencies; [FT4222][libft4222-c], [MPSSE][libmpsse-c]. A submodule is also 
 utilised for the [EVE_Emulator][emulator-c] port to obtain the required dependencies.
 
 It is recommended to record the repository commit reference, compiler version, target hardware SDK version, 
@@ -1760,13 +1760,14 @@ Additional source-specific references are provided alongside the relevant sectio
 [debug-h]: include/EVE_debug.h
 
 [pico-sdk-c]: ports/eve_arch_rpi/EVE_MCU_PICO_SDK.c
+[rpi-c]: ports/eve_arch_rpi/EVE_Linux_RPi.c
 [mspm0-spi-c]: ports/eve_arch_msp/EVE_MCU_MSPM0.c
 [stm32-spi-c]: ports/eve_arch_stm32/EVE_MCU_STM32CUBE_SPI.c
 [stm32-qspi-c]: ports/eve_arch_stm32/EVE_MCU_STM32CUBE_QUADSPI.c
 [stm32-common-c]: ports/eve_arch_stm32/EVE_MCU_STM32CUBE.c
 [ft9xx-c]: ports/eve_arch_ft9xx/EVE_MCU_FT9XX.c
 [nxp-c]: ports/eve_arch_nxpk64/EVE_MCU_NXP.c
-[lib4222-c]: ports/eve_libft4222/EVE_libft4222.c
+[libft4222-c]: ports/eve_libft4222/EVE_libft4222.c
 [libmpsse-c]: ports/eve_libmpsse/EVE_libmpsse.c
 [emulator-c]: ports/eve_emulator/EVE_emulator.c
 
