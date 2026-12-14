@@ -40,11 +40,8 @@
 /* INCLUDES ************************************************************************/
 
 #include <stdio.h>
-#include <time.h>
-#include <string.h>
 #include <stdint.h>
 #include <stdlib.h>
-#include <assert.h>
 
 /* Include EVE-MCU-Dev library API layer and other required headers. */
 #include "eve_example.h"
@@ -149,11 +146,13 @@ static void animate_bubbles(void)
 #endif
     EVE_BEGIN(EVE_BEGIN_POINTS);
     EVE_COLOR(0xd0d0FF);
+
+    EVE_CLEAR_STENCIL(0);
+
     for (anim = 0; anim < BUBBLE_COUNT; anim++)
     {
         if (bubbles[anim].y > 0)
         {
-            EVE_CLEAR_STENCIL(0);
             EVE_CLEAR(0,1,0);
             EVE_COLOR_MASK(0,0,0,0);
             EVE_STENCIL_OP(EVE_STENCIL_KEEP, EVE_STENCIL_INCR);
@@ -213,12 +212,14 @@ static void animate_prop(void)
     EVE_CMD_LOADIDENTITY();
     // Scale the image
     EVE_CMD_SCALE(scale, scale);
-    EVE_CMD_TRANSLATE((prop_info_g.width * 0x10000) / 2, (prop_info_g.height * 0x10000) / 2); 
+    // Translate to the centre of the image
+    EVE_CMD_TRANSLATE(prop_info_g.width * 0x8000, prop_info_g.height * 0x8000);
     // Rotate the image
     EVE_CMD_ROTATE(angle);
-    EVE_CMD_TRANSLATE(~(prop_info_g.width * 0x10000) / 2, ~(prop_info_g.height * 0x10000) / 2); 
+    // Translate back to the original origin
+    EVE_CMD_TRANSLATE(-(prop_info_g.width * 0x8000), -(prop_info_g.height * 0x8000));
     // Set new bitmap transform matrix
-    EVE_CMD_SETMATRIX(); 
+    EVE_CMD_SETMATRIX();
     // Resize the bitmap
     EVE_BITMAP_SIZE(EVE_FILTER_NEAREST, EVE_WRAP_BORDER, EVE_WRAP_BORDER, width, height);
 #if IS_EVE_API (2,3,4,5)
@@ -235,7 +236,7 @@ static void animate_prop(void)
 static void animate_fish(void)
 {
     // Array to hold data for FISH_COUNT animated fish
-    static struct fishes_s fishes[FISH_COUNT] = {0};
+    static struct fishes_s fishes[FISH_COUNT] = { 0 };
     int anim = 0;
 
     EVE_SAVE_CONTEXT();
@@ -248,7 +249,7 @@ static void animate_fish(void)
             if (fishes[anim].dir == 0)
             {
                 // Random direction of swimming
-                fishes[anim].dir = (rand() - (RAND_MAX / 2));
+                fishes[anim].dir = (rand() & 1) ? 1 : -1;
                 // Random speed of swimming
                 fishes[anim].speed = 1 + (rand() & 7);
                 // Random fish type
@@ -273,13 +274,12 @@ static void animate_fish(void)
 #if !IS_EVE_API(1)
     EVE_VERTEX_FORMAT(0);
 #endif
-    EVE_BEGIN(EVE_BEGIN_POINTS);
+    EVE_BEGIN(EVE_BEGIN_BITMAPS);
     EVE_COLOR(0xFFFFFF);
     for (anim = 0; anim < FISH_COUNT; anim++)
     {
         if (fishes[anim].dir != 0)
         {
-            EVE_BEGIN(EVE_BEGIN_BITMAPS);
             EVE_BITMAP_HANDLE(fish_info_g[fishes[anim].type].handle);
             // Animate across the screen
             // All the fish face R to L though
@@ -470,13 +470,15 @@ void eve_display(void)
         // Standard gradient background for EVE 1,2,3,4
         EVE_CMD_GRADIENT(0, 0, 0x000020, EVE_DISP_WIDTH, EVE_DISP_HEIGHT, 0x000080);
 #endif
-
+        // Add fish onto screen
         animate_fish();
-        animate_bubbles();
-
+        // Add bubbles onto screen
+        animate_bubbles();  
+        // Add props onto screen
         animate_prop();
-
+        // Add compas onto screen
         compass_bulkhead(x_compass, y_compass, compass_radius, OPT_COMPASS_BULKHEAD_RECT | OPT_COMPASS_TRANSPARENT /*| OPT_COMPASS_BULKHEAD_USE_FONT*/, heading);
+        // Add depth indicator onto screen
         sub_depth(x_depth, y_depth, depth_width, depth_height, OPT_COMPASS_TRANSPARENT, depth, 60 * SUB_UNITS_SCALE);
 
         // Finish the display list
