@@ -264,7 +264,7 @@ static void animate_fish(void)
                 }
                 // Fish at a random position in the screen
                 fishes[anim].y = (rand() % EVE_DISP_HEIGHT);
-                
+
                 // Just add one fish
                 break;
             }
@@ -279,27 +279,26 @@ static void animate_fish(void)
     {
         if (fishes[anim].dir != 0)
         {
-            int8_t handle = fish_info_g[fishes[anim].type].handle;
             EVE_BEGIN(EVE_BEGIN_BITMAPS);
-            EVE_BITMAP_HANDLE(handle);
+            EVE_BITMAP_HANDLE(fish_info_g[fishes[anim].type].handle);
             // Animate across the screen
             // All the fish face R to L though
             if (fishes[anim].dir < 0)
             {
-                // Flip horiontally to swim L to R
+                // Mirror horizontally when swimming R to L
                 EVE_CMD_LOADIDENTITY();
-                // scale by a midpoint of the image
-                // get the width from the image information
-                EVE_CMD_TRANSLATE((fish_info_g[handle].width / 2) * 0x10000, 0);
-                // scale by -1 in the x axis to mirror the image
-                EVE_CMD_SCALE((-1 * 0x10000), (1 * 0x10000));
-                EVE_CMD_TRANSLATE((-1 * ((fish_info_g[handle].width / 2) * 0x10000)), 0);
-                // set new bitmap transform matrix
+                // Translate to the midpoint of the image
+                EVE_CMD_TRANSLATE(fish_info_g[fishes[anim].type].width * 0x8000, 0);
+                // Scale by -1 in the x axis to mirror the image
+                EVE_CMD_SCALE(-0x10000, 0x10000);
+                // Translate back to the original origin
+                EVE_CMD_TRANSLATE(-(fish_info_g[fishes[anim].type].width * 0x8000), 0);
+                // Set new bitmap transform matrix
                 EVE_CMD_SETMATRIX();
             }
 
-            draw_vertex(fishes[anim].x, fishes[anim].y); 
-            
+            draw_vertex(fishes[anim].x, fishes[anim].y);
+
             if (fishes[anim].dir < 0)
             {
                 // Fish normally swims in this direction R to L
