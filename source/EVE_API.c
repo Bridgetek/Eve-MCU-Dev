@@ -1564,18 +1564,56 @@ void EVE_CMD_MEMCRC(uint32_t ptr, uint32_t num, uint32_t result)
 uint8_t COUNT_ARGS(const char* string)
 {
     uint8_t count = 0;
-    const char* tmp = string;
 
-    while ((tmp = strstr(tmp, "%")))
+    while ((string = strchr(string, '%')) != NULL)
     {
-        if (*(tmp + 1) == '%') {
-            tmp += 2;
+        string++;
+
+        // Skip escaped percentage characters.
+        if (*string == '%')
+        {
+            string++;
+            continue;
         }
-        else {
+
+        // Skip formatting flags.
+        string += strspn(string, "0- +");
+
+        // Check for dynamic field width.
+        if (*string == '*')
+        {
             count++;
-            tmp++;
+            string++;
         }
+        else
+        {
+            string += strspn(string, "0123456789");
+        }
+
+        // Check for precision.
+        if (*string == '.')
+        {
+            string++;
+
+            if (*string == '*')
+            {
+                count++;
+                string++;
+            }
+            else
+            {
+                string += strspn(string, "0123456789");
+            }
+        }
+
+        // Count the conversion argument.
+        if (*string == '\0')
+            break;
+
+        count++;
+        string++;
     }
+
     return count;
 }
 
