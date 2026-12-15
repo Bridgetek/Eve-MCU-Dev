@@ -782,13 +782,16 @@ uint16_t EVE_LIB_SendString(const char* string)
 
     do
     {
-        val32 |= ((uint32_t)*string << ((CommandSize & 3) << 3));
+        val32 |= ((uint32_t)(uint8_t)*string << ((CommandSize & 3) << 3));
+
+        CommandSize++;
+
         if (*string++ == '\0')
         {
             HAL_WriteCmd(val32);
             break;
         }
-        CommandSize++;
+
         if ((CommandSize & 3) == 0)
         {
             HAL_WriteCmd(val32);
