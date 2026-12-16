@@ -319,6 +319,7 @@ This function cannot be used within a co-processor list.
 | [EVE_LIB_MemCrc](#eve_lib_memcrc) | Calculate the CRC of a memory area. |
 | [EVE_LIB_BitmapTransform](#eve_lib_bitmaptransform) | Computes a bitmap transformation matrix. |
 | [EVE_LIB_GetImage](#eve_lib_getimage) | Get image properties. |
+| [EVE_LIB_HostCmdWrite](#eve_lib_hostcmdwrite) | Send a host command. |
 | [EVE_LIB_RegRead](#eve_lib_regread) | Read a register. |
 | [EVE_LIB_MemWrite8](#eve_lib_memwrite8) | Write an 8-bit memory location. |
 | [EVE_LIB_MemWrite16](#eve_lib_memwrite16) | Write a 16-bit memory location. |
@@ -698,6 +699,39 @@ This function cannot be used within a co-processor list.
 - `width` - pointer to variable to receive the width of the loaded image.
 - `height` - pointer to variable to receive the height of the loaded image.
 - `palette` - pointer to variable to receive the palette of the loaded image.
+
+### EVE_LIB_HostCmdWrite
+
+Send a host command to EVE.
+
+| EVE1 | EVE2 | EVE3 | EVE4 | EVE5 |
+| ---- | ---- | ---- | ---- | ---- |
+| Yes  | Yes  | Yes  | Yes  | Yes  |
+
+**Detailed Description:**
+
+Sends a generation-specific host command and its associated parameter using the opcodes defined in `EVE_commands.h`.
+
+When `EVE_QSPI_ENABLE` is defined, the interface automatically switches to single SPI before issuing the host command. Single SPI is retained
+during low-power states, with Quad SPI restored once EVE is responsive following ACTIVE.
+
+Following reset, power-down or clock source changes, single SPI mode is retained and device reinitialisation using `EVE_Init()` is the responsibility of the application.
+
+This function cannot be used within a co-processor list.
+
+**Returns:**
+
+- 0 for successful completion.
+- -1 for SPI mode switching or wake-up failure.
+
+**Format:**
+
+`void EVE_LIB_HostCmdWrite(uint8_t cmd, uint8_t param)`
+
+**Parameters:**
+
+* `cmd` - host command opcode (EVE_HOST_*).
+* `param` - host command parameter, or zero if not required.
 
 ### EVE_LIB_RegRead
 
