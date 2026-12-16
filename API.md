@@ -717,6 +717,8 @@ during low-power states, with Quad SPI restored once EVE is responsive following
 
 Following reset, power-down or clock source changes, single SPI mode is retained and device reinitialisation using `EVE_Init()` is the responsibility of the application.
 
+The application is responsible for any device-specific host command sequencing and associated configuration requirements.
+
 This function cannot be used within a co-processor list.
 
 **Returns:**
@@ -726,7 +728,7 @@ This function cannot be used within a co-processor list.
 
 **Format:**
 
-`void EVE_LIB_HostCmdWrite(uint8_t cmd, uint8_t param)`
+`int EVE_LIB_HostCmdWrite(uint8_t cmd, uint8_t param)`
 
 **Parameters:**
 
