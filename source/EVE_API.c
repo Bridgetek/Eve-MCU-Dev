@@ -907,17 +907,32 @@ void EVE_LIB_GetImage(uint32_t* addr, uint32_t* fmt, uint32_t* width, uint32_t* 
 }
 #endif // !IS_EVE_API(1, 2, 3)
 
-// Sends a host command to EVE.
+#if !defined(EVE_QSPI_ENABLE)
+// Sends a host command to EVE in single SPI mode.
 int EVE_LIB_HostCmdWrite(uint8_t cmd, uint8_t param)
 {
-#if defined(EVE_QSPI_ENABLE)
+    // Send the generation-specific host command.
+#if IS_EVE_API(1, 2, 3, 4)
+    HAL_HostCmdWrite(cmd, param);
+#elif IS_EVE_API(5)
+    if (cmd == EVE_HOST_ACTIVE)
+        HAL_HostCmdWrite(0x00u, cmd, 0x00u, 0x00u, 0x00u);
+    else
+        HAL_HostCmdWrite(0xffu, cmd, param, 0x00u, 0x00u);
+#endif
+
+    return 0;
+}
+#else // defined(EVE_QSPI_ENABLE)
+// Sends a host command to EVE with automatic SPI mode switching.
+int EVE_LIB_HostCmdWrite(uint8_t cmd, uint8_t param)
+{
     // Switch to single SPI if required.
     if (HAL_SetSPIMode(EVE_SPI_SINGLE_CHANNEL) != 0)
     {
         EVE_DEBUG_ERROR("Unable to enable Single SPI.\n");
         return -1;
     }
-#endif
 
     // Send the generation-specific host command.
 #if IS_EVE_API(1, 2, 3, 4)
@@ -929,7 +944,6 @@ int EVE_LIB_HostCmdWrite(uint8_t cmd, uint8_t param)
         HAL_HostCmdWrite(0xffu, cmd, param, 0x00u, 0x00u);
 #endif
 
-#if defined(EVE_QSPI_ENABLE)
     switch (cmd)
     {
     case EVE_HOST_STANDBY:
@@ -977,11 +991,12 @@ int EVE_LIB_HostCmdWrite(uint8_t cmd, uint8_t param)
         EVE_DEBUG_ERROR("Unable to restore Quad SPI.\n");
         return -1;
     }
+
     hostCmdState = EVE_HOST_ACTIVE;
-#endif
 
     return 0;
 }
+#endif // !defined(EVE_QSPI_ENABLE)
 
 #if IS_EVE_API(5)
 void EVE_LIB_RegRead(uint32_t addr, uint32_t* value)
