@@ -920,7 +920,6 @@ int EVE_LIB_HostCmdWrite(uint8_t cmd, uint8_t param)
     else
         HAL_HostCmdWrite(0xffu, cmd, param, 0x00u, 0x00u);
 #endif
-
     return 0;
 }
 #else // defined(EVE_QSPI_ENABLE)
@@ -944,39 +943,26 @@ int EVE_LIB_HostCmdWrite(uint8_t cmd, uint8_t param)
         HAL_HostCmdWrite(0xffu, cmd, param, 0x00u, 0x00u);
 #endif
 
-    switch (cmd)
-    {
-    case EVE_HOST_STANDBY:
-    case EVE_HOST_SLEEP:
-        // Retain single SPI during low-power states.
-        if (hostCmdState != EVE_HOST_RESET)
-            hostCmdState = cmd;
+    // Leave reinitialisation to the application.
+    if (hostCmdState == EVE_HOST_RESET)
         return 0;
 
-    case EVE_HOST_PWRDOWN:
-    case EVE_HOST_RESET:
+    // Update the host command state.
+    if ((cmd == EVE_HOST_PWRDOWN) || (cmd == EVE_HOST_RESET)
 #if defined(EVE_HOST_CLKEXT)
-    case EVE_HOST_CLKEXT:
+        || (cmd == EVE_HOST_CLKEXT)
 #endif
 #if defined(EVE_HOST_CLKINT)
-    case EVE_HOST_CLKINT:
+        || (cmd == EVE_HOST_CLKINT)
 #endif
-        // Reinitialisation may be required.
+       )
         hostCmdState = EVE_HOST_RESET;
+    else if ((cmd == EVE_HOST_STANDBY) || (cmd == EVE_HOST_SLEEP))
+        hostCmdState = cmd;
+
+    // Retain single SPI until EVE returns to ACTIVE.
+    if ((hostCmdState != EVE_HOST_ACTIVE) && (cmd != EVE_HOST_ACTIVE))
         return 0;
-
-    case EVE_HOST_ACTIVE:
-        // Leave reinitialisation to the application.
-        if (hostCmdState == EVE_HOST_RESET)
-            return 0;
-        break;
-
-    default:
-        // Retain single SPI if EVE is not active.
-        if (hostCmdState != EVE_HOST_ACTIVE)
-            return 0;
-        break;
-    }
 
     // Verify EVE register access before restoring Quad SPI.
     if (HAL_WaitForReady() != 0)
