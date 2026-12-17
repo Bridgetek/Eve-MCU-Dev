@@ -82,7 +82,7 @@ const uint32_t icons_large = 200;
 const uint32_t icons_small = 100;
 
 // Number of pixels between traces
-const uint32_t trace_gap = 290;
+uint32_t trace_gap = 300;
 // Width of the trace line
 const uint32_t trace_width = 50;
 // Grid line width
@@ -99,7 +99,7 @@ const uint32_t trace_x_scale = 0x14000;
 const uint32_t trace_y_scale = 0x10000;
 
 // Number of pixels between info blocks
-const uint32_t info_gap = 290;
+uint32_t info_gap = 300;
 // Number of pixels between 7 segment digits
 const uint32_t info_pitch = 110;
 const uint32_t info_size = 160;
@@ -353,15 +353,19 @@ int eve_loadpatch(void)
 
 void eve_display(void)
 {
+    // Re-initialise spacing for larger displays
+    trace_gap = (EVE_DISP_HEIGHT > 1080) ? 330 : 300;
+    info_gap = trace_gap;
+
     // Top left of trace area
     const uint32_t trace_x = 100;
-    const uint32_t trace_y = 20;
+    const uint32_t trace_y = (EVE_DISP_HEIGHT > 1080) ? 50 : 40;
     // Top left of info area
     const uint32_t info_x = 1200;
-    const uint32_t info_y = 20 + ((280 / 2)) - 80;//(((80 * 28) / 10)) / 2);
-    // Centre of extra area - align with centre of HRM seven segs
+    const uint32_t info_y = trace_y + ((280 / 2)) - 80;//(((80 * 28) / 10)) / 2);
+    // Centre of extra area - align with centre of the graphs
     const uint32_t extra_x = EVE_DISP_WIDTH - (450 / 2);
-    const uint32_t extra_y = 20 + ((80 * 20) / 10);
+    const uint32_t extra_y = trace_y + (SCALE(256, trace_y_scale) / 2);
 
     // Counter for moving sweep position
     uint32_t sweep_counter = 0;
@@ -524,13 +528,6 @@ void eve_display(void)
                 }
             }
             
-            // Boundary of FullHD screen drawn on WUXGA screen
-            if (EVE_DISP_HEIGHT > 1080)
-            {
-                EVE_VERTEX2F(0, 1080);
-                EVE_VERTEX2F(EVE_DISP_WIDTH, 1080);
-            }
-
             // Draw the three graphs
             EVE_COLOR(white);
             EVE_LINE_WIDTH(trace_width);
@@ -574,12 +571,12 @@ void eve_display(void)
             EVE_COLOR(purple);
             EVE_TAG(key_action);
             EVE_POINT_SIZE(extra_max * 8);
-            EVE_VERTEX2F(extra_x, extra_y + info_gap);
+            EVE_VERTEX2F(extra_x, extra_y + trace_gap);
             // button for cancel alarms
             EVE_COLOR(orange);
             EVE_TAG(key_silence);
             EVE_POINT_SIZE(extra_max * 8);
-            EVE_VERTEX2F(extra_x, extra_y + (info_gap * 2));
+            EVE_VERTEX2F(extra_x, extra_y + (trace_gap * 2));
             EVE_TAG_MASK(0);
 
             // big button icons
@@ -613,15 +610,16 @@ void eve_display(void)
             EVE_TAG(key_action);
             EVE_BITMAP_HANDLE(icon_assets_large[icon_updatestate].Handle);
             EVE_CELL(icon_assets_large[icon_updatestate].Cell);
-            EVE_VERTEX2F(extra_x - (icons_large / 2), 
-                        extra_y + info_gap - (icons_large / 2));
+            EVE_VERTEX2F(extra_x - (icons_large / 2),
+                extra_y + trace_gap - (icons_large / 2));
+
             // Cancel alarms
             EVE_COLOR(white);
             EVE_TAG(key_silence);
             EVE_BITMAP_HANDLE(icon_assets_large[icon_silence].Handle);
             EVE_CELL(icon_assets_large[icon_silence].Cell);
-            EVE_VERTEX2F(extra_x - (icons_large / 2), 
-                        extra_y + (info_gap * 2) - (icons_large / 2));
+            EVE_VERTEX2F(extra_x - (icons_large / 2),
+                extra_y + (trace_gap * 2) - (icons_large / 2));
 
             // Smaller buttons along bottom
             // red/green button for power
