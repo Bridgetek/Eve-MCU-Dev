@@ -83,17 +83,17 @@ static spi_inst_t *eve_spi_port = spi0;
 // ------------------- MCU specific initialisation  ----------------------------
 int MCU_Init(void)
 {
-    // Initialise CS (SPI Chip Select) pin high
+    // Initialise CS# (SPI Chip Select) pin high
     gpio_init(eve_cs_pin);
-    gpio_set_dir(eve_cs_pin, GPIO_OUT);
     gpio_put(eve_cs_pin, 1u);
+    gpio_set_dir(eve_cs_pin, GPIO_OUT);
 
-    // Initialise PD (Power Down) pin high
+    // Initialise PD# (Power Down) pin high
     gpio_init(eve_pd_pin);
-    gpio_set_dir(eve_pd_pin, GPIO_OUT);
     gpio_put(eve_pd_pin, 1u);
+    gpio_set_dir(eve_pd_pin, GPIO_OUT);
 
-    // Initialise INT# (Interrupt) pin input
+    // Initialise INT# (Interrupt) pin as input
     gpio_init(eve_int_pin);
     gpio_set_dir(eve_int_pin, GPIO_IN);
 
