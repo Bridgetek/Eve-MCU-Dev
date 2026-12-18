@@ -159,34 +159,33 @@ void sevensegment(int16_t x, int16_t y, uint16_t size, uint16_t digit, uint32_t 
     EVE_BEGIN(EVE_BEGIN_LINES);
     EVE_LINE_WIDTH(width);
     // Top segment
-    EVE_COLOR(map[(int)digit & EVE_OPT_NUMBER][0]?fgcolour:bgcolour);
-    EVE_VERTEX2F(left, top);
-    EVE_VERTEX2F(right, top);
+    EVE_COLOR(map[(int)digit & EVE_OPT_NUMBER][0] ? fgcolour : bgcolour);
+    EVE_VERTEX2F(left + inset, top);
+    EVE_VERTEX2F(right - inset, top);
     // Top left segment
-    EVE_COLOR(map[(int)digit & EVE_OPT_NUMBER][1]?fgcolour:bgcolour);
-    EVE_VERTEX2F(left, top);
-    EVE_VERTEX2F(left, centre);
+    EVE_COLOR(map[(int)digit & EVE_OPT_NUMBER][1] ? fgcolour : bgcolour);
+    EVE_VERTEX2F(left, top + inset);
+    EVE_VERTEX2F(left, centre - inset);
     // Top right segment
-    EVE_COLOR(map[(int)digit & EVE_OPT_NUMBER][2]?fgcolour:bgcolour);
-    EVE_VERTEX2F(right, top);
-    EVE_VERTEX2F(right, centre);
+    EVE_COLOR(map[(int)digit & EVE_OPT_NUMBER][2] ? fgcolour : bgcolour);
+    EVE_VERTEX2F(right, top + inset);
+    EVE_VERTEX2F(right, centre - inset);
     // Centre segment
-    EVE_COLOR(map[(int)digit & EVE_OPT_NUMBER][3]?fgcolour:bgcolour);
-    EVE_VERTEX2F(left, centre);
-    EVE_VERTEX2F(right, centre);
+    EVE_COLOR(map[(int)digit & EVE_OPT_NUMBER][3] ? fgcolour : bgcolour);
+    EVE_VERTEX2F(left + inset, centre);
+    EVE_VERTEX2F(right - inset, centre);
     // Bottom left segment
-    EVE_COLOR(map[(int)digit & EVE_OPT_NUMBER][4]?fgcolour:bgcolour);
-    EVE_VERTEX2F(left, centre);
-    EVE_VERTEX2F(left, bottom);
+    EVE_COLOR(map[(int)digit & EVE_OPT_NUMBER][4] ? fgcolour : bgcolour);
+    EVE_VERTEX2F(left, centre + inset);
+    EVE_VERTEX2F(left, bottom - inset);
     // Bottom right segment
-    EVE_COLOR(map[(int)digit & EVE_OPT_NUMBER][5]?fgcolour:bgcolour);
-    EVE_VERTEX2F(right, centre);
-    EVE_VERTEX2F(right, bottom);
+    EVE_COLOR(map[(int)digit & EVE_OPT_NUMBER][5] ? fgcolour : bgcolour);
+    EVE_VERTEX2F(right, centre + inset);
+    EVE_VERTEX2F(right, bottom - inset);
     // Bottom segment
-    EVE_COLOR(map[(int)digit & EVE_OPT_NUMBER][6]?fgcolour:bgcolour);
-    EVE_VERTEX2F(left, bottom);
-    EVE_VERTEX2F(right, bottom);
-    EVE_BLEND_FUNC(EVE_BLEND_ONE, EVE_BLEND_ONE_MINUS_SRC_ALPHA);
+    EVE_COLOR(map[(int)digit & EVE_OPT_NUMBER][6] ? fgcolour : bgcolour);
+    EVE_VERTEX2F(left + inset, bottom);
+    EVE_VERTEX2F(right - inset, bottom);
     EVE_RESTORE_CONTEXT();
 
     EVE_SAVE_CONTEXT();
@@ -198,12 +197,12 @@ void sevensegment(int16_t x, int16_t y, uint16_t size, uint16_t digit, uint32_t 
     EVE_POINT_SIZE(width);
     if (digit & EVE_OPT_DECIMAL)
     {
-        EVE_VERTEX2F(right + (width / 2), bottom);
+        EVE_VERTEX2F(right + ((width * vertex) / 8), bottom);
     }
     else if (digit & EVE_OPT_TIMECOLON)
     {
-        EVE_VERTEX2F(right + width, (top + centre) / 2);
-        EVE_VERTEX2F(right + width, (bottom + centre) / 2);
+        EVE_VERTEX2F(right + ((width * vertex) / 4), (top + centre) / 2);
+        EVE_VERTEX2F(right + ((width * vertex) / 4), (bottom + centre) / 2);
     }
     EVE_RESTORE_CONTEXT();
 }
