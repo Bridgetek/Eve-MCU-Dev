@@ -82,58 +82,65 @@ void sevensegment(int16_t x, int16_t y, uint16_t size, uint16_t digit, uint32_t 
             {0,0,0,1,0,0,0}, // 16 - dash
             };
 
-    int32_t top = (y) * vertex;
-    int32_t centre = (y + size) * vertex;
-    int32_t bottom = (y + (size * 2)) * vertex;
-    int32_t left = (x) * vertex;
-    int32_t right = (x + size) * vertex;
+    int32_t top = (int32_t)y * vertex;
+    int32_t centre = (y + (int32_t)size) * vertex;
+    int32_t bottom = (y + ((int32_t)size * 2)) * vertex;
+    int32_t left = (int32_t)x * vertex;
+    int32_t right = (x + (int32_t)size) * vertex;
 
-    int32_t pt0lx = (x - (size / 2)) * vertex;
-    int32_t pt0ly = (y - (size / 2)) * vertex;
+    // Calculate half size in vertex units to retain subpixel precision
+    int32_t half_size = ((int32_t)size * vertex) / 2;
 
-    int32_t pt1lx = (x + (size / 2)) * vertex;
-    int32_t pt1ly = (y + (size / 2)) * vertex;
+    int32_t pt0lx = left - half_size;
+    int32_t pt0ly = top - half_size;
 
-    int32_t pt2lx = (x + (size * 3 / 2)) * vertex;
-    int32_t pt2ly = (y + (size * 3 / 2)) * vertex;
+    int32_t pt1lx = left + half_size;
+    int32_t pt1ly = top + half_size;
 
-    int32_t pt3ly = (y + (size * 5 / 2)) * vertex;
+    int32_t pt2lx = right + half_size;
+    int32_t pt2ly = centre + half_size;
 
-    int32_t width = (((size * 2)/ 3) / 8) * 16;
+    int32_t pt3ly = bottom + half_size;
+
+    // Calculate segment width in 1/16-pixel units
+    int32_t width = ((int32_t)size * 16) / 12;
+
+    // Calculate segment endpoint inset in vertex units to reduce overlap between adjoining segments
+    int32_t inset = ((width * vertex) + 15) / 16;
 
     EVE_SAVE_CONTEXT();
 #if IS_EVE_API(2, 3, 4, 5)
     EVE_VERTEX_FORMAT(2);
 #endif
     EVE_COLOR_MASK(0, 0, 0, 1);
-    EVE_BLEND_FUNC(EVE_BLEND_ONE, EVE_BLEND_ONE_MINUS_SRC_ALPHA);
+    EVE_BLEND_FUNC(EVE_BLEND_ONE, EVE_BLEND_ZERO);
     EVE_BEGIN(EVE_BEGIN_LINES);
     EVE_LINE_WIDTH(width);
     // Top segment
-    EVE_VERTEX2F(left, top);
-    EVE_VERTEX2F(right, top);
+    EVE_VERTEX2F(left + inset, top);
+    EVE_VERTEX2F(right - inset, top);
     // Top left segment
-    EVE_VERTEX2F(left, top);
-    EVE_VERTEX2F(left, centre);
+    EVE_VERTEX2F(left, top + inset);
+    EVE_VERTEX2F(left, centre - inset);
     // Top right segment
-    EVE_VERTEX2F(right, top);
-    EVE_VERTEX2F(right, centre);
+    EVE_VERTEX2F(right, top + inset);
+    EVE_VERTEX2F(right, centre - inset);
     // Centre segment
-    EVE_VERTEX2F(left, centre);
-    EVE_VERTEX2F(right, centre);
+    EVE_VERTEX2F(left + inset, centre);
+    EVE_VERTEX2F(right - inset, centre);
     // Bottom left segment
-    EVE_VERTEX2F(left, centre);
-    EVE_VERTEX2F(left, bottom);
+    EVE_VERTEX2F(left, centre + inset);
+    EVE_VERTEX2F(left, bottom - inset);
     // Bottom right segment
-    EVE_VERTEX2F(right, centre);
-    EVE_VERTEX2F(right, bottom);
+    EVE_VERTEX2F(right, centre + inset);
+    EVE_VERTEX2F(right, bottom - inset);
     // Bottom segment
-    EVE_VERTEX2F(left, bottom);
-    EVE_VERTEX2F(right, bottom);
+    EVE_VERTEX2F(left + inset, bottom);
+    EVE_VERTEX2F(right - inset, bottom);
 
     // Draw mesh frame for segments
     EVE_BLEND_FUNC(EVE_BLEND_ZERO, EVE_BLEND_ONE_MINUS_SRC_ALPHA);
-    EVE_LINE_WIDTH((width * 3) / 4);
+    EVE_LINE_WIDTH(((width * 3) / 4) + 8);
     EVE_BEGIN(EVE_BEGIN_LINE_STRIP);
     EVE_VERTEX2F(pt0lx, pt0ly);
     EVE_VERTEX2F(pt2lx, pt2ly);
