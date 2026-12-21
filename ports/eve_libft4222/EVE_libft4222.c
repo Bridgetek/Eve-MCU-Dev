@@ -598,11 +598,12 @@ uint32_t MCU_Time_ms(void)
     // The resolution of this Windows API call may be as large as 15 to 16 ms.
     return GetTickCount();
 #else
-    // For MinGW synthesize a tick counter from clock_gettime. Resolution 1 ms.
+    // Obtain a millisecond counter from the monotonic clock.
     struct timespec spec;
-
+    
     clock_gettime(CLOCK_MONOTONIC, &spec);
-    return (uint32_t)((spec.tv_sec * 1000) + (spec.tv_nsec / 1000));
+    return (uint32_t)((spec.tv_sec * 1000ULL) +
+                      (spec.tv_nsec / 1000000ULL));
 #endif
 }
 
