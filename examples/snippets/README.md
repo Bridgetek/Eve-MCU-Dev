@@ -25,7 +25,7 @@ The `snippets` directory contains code that is used in the examples for the EVE-
   - [Trigonometry using Furmans](#trigonometry-using-furmans)
 - [Platform Specific Snippets](#platform-specific-snippets)
   - [Calibration Persistent Storage](#calibration-persistent-storage)
-    - [pico Persistent Storage](#pico-persistent-storage)
+  - [Platform Timing](#platform-timing)
 
 ## Utilities
 
@@ -33,9 +33,11 @@ The `snippets` directory contains code that is used in the examples for the EVE-
 
 This utility can be used to calibrate the touch screen automatically.
 
-If a supported panel is setup in [EVE_config.h](../../include/EVE_config.h) then a standard pre-configured touchscreen matrix is used. Currently DP-1012-01A and DP-1561-01A panels are supported. 
+If a supported panel is setup in [EVE_config.h](../../include/EVE_config.h) then a standard pre-configured touchscreen matrix is used. Currently `DP_IDM21R` and `DP-1561-01A` panels are supported. 
 
-A callback to platform functions are required to store the configuration matrix. These need to store the calibration values using a non-volatile method. On PCs this can be in a regular file, on embedded systems this cabn be flash, NVRAM or any other appropriate methods. The structure `struct touchscreen_calibration` contains the values and is seven 32-bit values.
+The [Calibration Persistent Storage](#calibration-persistent-storage) snippet provides the platform-specific functions required to store and retrieve calibration data. This allows previously obtained calibration settings to be reused when the application is restarted.
+
+The structure `struct touchscreen_calibration` contains six 32-bit transformation values and a 32-bit validation key.
 
 > **Note:** Capacitive touch screens can not detect a touch that is present at startup. Therefore for capacitive panels no touch will be detected when a program starts until a new touch even occurs. Resistive panels can detect touches that are present at startup.
 
@@ -53,11 +55,11 @@ _Calling format:_
 
 _Parameters:_
 
--   None.
+-   N/A
 
 _Returns:_
 
--   int - zero if the calibration has been successful or non-zero if it fails. 
+-   **int** - zero if the calibration has been successful or non-zero if it fails. 
 
 _Example:_
 
@@ -83,11 +85,11 @@ _Calling format:_
 
 _Parameters:_
 
--   None.
+-   N/A
 
 _Returns:_
 
--   int - zero if the screen is not pressed, non-zero if there is any touch detected. 
+-   **int** - zero if the screen is not pressed, non-zero if there is any touch detected. 
 
 _Example:_
 
@@ -117,7 +119,7 @@ _Parameters:_
 
 _Returns:_
 
--   int - zero if the screen is not pressed, non-zero if there is any touch detected. 
+-   **int** - zero if the screen is not pressed, non-zero if there is any touch detected. 
 
 _Example:_
 
@@ -176,7 +178,7 @@ _Calling format:_
 
 _Parameters:_
 
--    **x**, int16_t **y**: Location of centre of the arc (in pixels).
+-    **x**, **y**: Location of centre of the arc (in pixels).
 -    **r0**: Inner radius of the arc (in pixels).
 -    **r1**: Outer radius of the arc (in pixels).
 -    **a0**: Angle clockwise from the bottom of the circle for the start of the arc (in furmans).
@@ -205,13 +207,13 @@ _Calling format:_
 
    `uint8_t font_getmax(void);`
 
-_Parameters - messagebox():_
+_Parameters:_
 
 -  N/A
 
 _Returns:_
 
--   uint8_t - The maximum number of fonts supported by the EVE device.
+-   **uint8_t** - The maximum number of fonts supported by the EVE device.
 
 _Examples:_
 
@@ -229,13 +231,13 @@ _Calling format:_
 
    `uint32_t font_getromptr(uint8_t fontnumber);`
 
-_Parameters - messagebox():_
+_Parameters:_
 
 -  **fontnumber**: The handle of the built-in font to find the memory address of.
 
 _Returns:_
 
--   uint32_t - The EVE memory address of the built-in font.
+-   **uint32_t** - The EVE memory address of the built-in font.
 
 _Examples:_
 
@@ -253,7 +255,7 @@ _Calling format:_
 
    `void font_getfontinforom(struct eve_font_cache *cache, uint8_t fontnumber);`
 
-_Parameters - messagebox():_
+_Parameters:_
 
 -  **cache**: Structure fill with cached information about the font. This is used when calling further functions in this file to find the font information.
 -  **fontnumber**: The handle of the built-in font from which to initialise the cache structure.
@@ -276,7 +278,7 @@ _Calling format:_
 
    `void font_getfontinfocustom(struct eve_font_cache *cache, uint8_t fontnumber, uint32_t fontptr, uint8_t first_character);`
 
-_Parameters - messagebox():_
+_Parameters:_
 
 -  **cache**: Structure fill with cached information about the font. This is used when calling further functions in this file to find the font information.
 -  **fontnumber**: The handle of the custom font from which to initialise the cache structure.
@@ -302,13 +304,13 @@ _Calling format:_
    `uint16_t font_getheight(struct eve_font_cache *cache);`
    `uint16_t font_getwidth(struct eve_font_cache *cache);`
 
-_Parameters - messagebox():_
+_Parameters:_
 
 -  **cache**: The cache structure which has been initialised with the font information.
 
 _Returns:_
 
--   uint16_t - The width of height of the largest character in the font.
+-   **uint16_t** - The width of height of the largest character in the font.
 
 _Examples:_
 
@@ -330,14 +332,14 @@ _Calling format:_
 
    `uint16_t font_getcharwidth(struct eve_font_cache *cache, uint8_t ch);`
 
-_Parameters - messagebox():_
+_Parameters:_
 
 -  **cache**: The cache structure which has been initialised with the font information.
 -  **ch**: The character to find the proportional spaced width of.
 
 _Returns:_
 
--   uint16_t - The width of the character.
+-   **uint16_t** - The width of the character.
 
 _Examples:_
 
@@ -394,7 +396,7 @@ _Calling format:_
 
 _Parameters:_
 
--  **volume**: 0-255 vlalue representing the synthesizer playback volume.
+-  **volume**: 0-255 value representing the synthesizer playback volume.
 
 _Examples:_
 
@@ -419,7 +421,7 @@ _Parameters:_
 
 _Returns:_
 
--   int - Non-zero if a sound is currently being played.
+-   **int** - Non-zero if a sound is currently being played.
 
 _Examples:_
 
@@ -577,7 +579,7 @@ _Calling format:_
 
 _Parameters:_
 
--    **x**, int16_t **y**: Location of top left of the tooltip widget (in pixels).
+-    **x**, **y**: Location of top left of the tooltip widget (in pixels).
 -    **font**: Font to be used for the text in the tooltip.
 -    **options**: Options for rendering position and style. 
 -    **message**: Text string to display in the tooltip.
@@ -911,8 +913,8 @@ _Calling format:_
 
 _Parameters:_
 
--   uint16_t **furman**: Angle in furmans
--   int **degrees**: Angle in degrees
+-   **furman**: Angle in furmans
+-   **degrees**: Angle in degrees
 
 _Example:_
 
@@ -934,9 +936,9 @@ _Calling format:_
 
 _Parameters:_
 
--   int **radius**: Radius of vector
--   int16_t **furman**: Angle in furmans
--   int **degrees**: Angle in degrees
+-   **radius**: Radius of vector
+-   **furman**: Angle in furmans
+-   **degrees**: Angle in degrees
 
 _Example:_
 
@@ -948,20 +950,135 @@ int16_t vy = CIRC_Y(0x2000);
 
 ## Platform Specific Snippets
 
+The `platform` directory contains snippets which provide common interfaces to platform-specific functionality. These allow example applications to utilise platform services without requiring changes to the common application code.
+
+| Snippet | Description |
+| --- | --- |
+| [calib](platform/calib.h) | Touchscreen calibration persistent storage |
+| [platform_time](platform/platform_time.h) | Platform timing utility |
+
+The appropriate source files should be included in the project according to the target platform and build environment. Only one active implementation of each platform function should be included in a build.
+
 ### Calibration Persistent Storage
 
-There are platform specific files named `calib_*.c` and `calib_*.cpp` which use a platforms non-volatile storage to keep configuration data.
+The calibration snippet provides a common interface for storing and retrieving touchscreen calibration data using the non-volatile storage available on the target platform.
 
-### pico Persistent Storage
+The storage method is selected by the `CALIBRATION_STORAGE` definition in `calib.h`, based on the target platform and build environment. This definition can be overridden to select an alternative supported storage method or disable persistent storage using `CALIBRATION_STORAGE_NONE`.
 
-In the [calib_pico.c](examples/snippets/platform/calib_pico.c) program there are the following functions used to store calibration data in flash `platform_calib_init()`, `platform_calib_read()`, `platform_calib_write()`.
+The functions are called by the `eve_calibrate()` utility in `touch.c`. If valid calibration data cannot be retrieved, touchscreen calibration is performed and the resulting data is stored if persistent storage is available.
 
-In this example the calibration data is stored by these functions in flash program memory at the very top sector of flash.
+Where a predefined touchscreen transformation matrix is available for the configured display panel, the calibration storage functions are not called.
 
-This method is not recommended usage as a program may utilise this flash area and the calibration data may overwrite the program.
-The implementation here is simply to show how the calibration information is obtained and stored.
-Other methods should be explored for a completed application.
+_Header File:_
 
-A proper implementation of this method in an application would modify the linker script to reserve this area for the storage of any persistent data that is required for an application.
-Other methods of storing calibration data may be utilised such as writing to the flash attached to the EVE or external devices connected to the pico.
+`#include "snippets/platform/calib.h"`
 
+_Source Files:_
+
+`snippets/platform/calib_*.c` or `snippets/platform/calib_*.cpp`
+
+#### platform_calib_init
+
+Initialise the platform's calibration storage mechanism.
+
+_Calling format:_
+
+`int8_t platform_calib_init(void);`
+
+_Parameters:_
+
+-  N/A
+
+_Returns:_
+
+- **int8_t** - Zero if calibration storage is available, non-zero otherwise.
+
+#### platform_calib_read
+
+Retrieve previously stored touchscreen calibration data.
+
+_Calling format:_
+
+`int8_t platform_calib_read(void *calib, uint32_t len);`
+
+_Parameters:_
+
+- **calib**: Pointer to the buffer in which the calibration data is to be read.
+- **len**: Size of the calibration data in bytes.
+
+_Returns:_
+
+- **int8_t** - Zero if the data was successfully read, non-zero otherwise.
+
+#### platform_calib_write
+
+Write touchscreen calibration data to persistent storage.
+
+_Calling format:_
+
+`int8_t platform_calib_write(void *calib, uint32_t len);`
+
+_Parameters:_
+
+- **calib**: Pointer to the calibration data to be stored.
+- **len**: Size of the calibration data in bytes.
+
+_Returns:_
+
+- **int8_t** - Zero on success, non-zero on failure.
+
+> **Note:** Where persistent storage is disabled, `calib_none.c` provides placeholder implementations of the calibration storage functions. Initialisation and read operations indicate that storage is unavailable, whilst write operations return zero without storing any data.
+
+> **Note:** Applications using non-volatile memory for calibration storage should ensure that the storage area is reserved and does not overlap program memory or other application data. Where appropriate, this may require modifications to the linker script or memory configuration.
+
+### Platform Timing
+
+The platform timing snippet provides a common interface for obtaining a millisecond time value from the target platform.
+
+This can be used for measuring elapsed time, implementing timeouts, controlling animation rates and scheduling periodic updates without requiring platform-specific timing functions in the common application code.
+
+Header File:
+
+`#include "snippets/platform/platform_time.h"`
+
+Source Files:
+
+`snippets/platform/platform_time.c` or `snippets/platform/platform_time.cpp`
+
+The appropriate source file should be selected according to the build environment. Both files must not provide an implementation of `platform_get_time()` within the same build.
+
+#### platform_get_time
+
+Obtain the current platform time in milliseconds.
+
+_Calling format:_
+
+`uint32_t platform_get_time(void);`
+
+_Parameters:_
+
+-  N/A
+
+_Returns:_
+
+- **uint32_t** - Platform time in milliseconds, or zero on platforms where timing is not supported.
+
+Example:
+
+```c
+uint32_t last_update = platform_get_time();
+
+while (1)
+{
+    if ((platform_get_time() - last_update) >= 1000u)
+    {
+        last_update = platform_get_time();
+
+        // Perform periodic update.
+    }
+}
+```
+
+> **Note:** The returned value is a 32-bit unsigned integer and will wrap approximately every 49.7 days on a continuously running millisecond counter. Elapsed time should be calculated using unsigned subtraction to accommodate this behaviour.
+
+> **Note:** The returned value is intended for relative timing measurements and does not represent an absolute date or time.
