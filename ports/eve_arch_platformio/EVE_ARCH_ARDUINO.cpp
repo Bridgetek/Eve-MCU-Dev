@@ -73,9 +73,9 @@ extern "C" {
  *  @details Set the standard **Arduino** SPI pinouts:
  * - 10 (CS#), 11 (COPI), 12 (CIPO), 13 (SCK), 9 (PD#), 8 (INT#).
  * These are suitable for Arduino UNO, Nano, Mega etc.
- * Set the macro PIN_REDEFINE to override these defaults.
- * If defaults are to be changed then the PIN_SPICLOCK, PIN_DATAOUT, 
- * PIN_DATAIN, PIN_CHIPSELECT, PIN_POWERDOWN and PIN_INTERRUPT **must**
+ * Set the macro EVE_PIN_REDEFINE to override these defaults.
+ * If defaults are to be changed then the EVE_PIN_SCLK, EVE_PIN_MOSI, 
+ * EVE_PIN_MISO, EVE_PIN_CS, EVE_PIN_PD and EVE_PIN_INT **must**
  * all be defined in "platformio.ini".
  * Support for overridding the defaults:
  * - ARDUINO_ARCH_SAMD (SAMD) cannot override (fixed I/O pins).
@@ -83,29 +83,30 @@ extern "C" {
  * - ARDUINO_ARCH_ESP32 (ESP32) can override.
  */
 //@{
-#if !defined(PIN_REDEFINE)
-#define PIN_SPICLOCK    13  // SCK
-#define PIN_DATAOUT     11  // MOSI (COPI)
-#define PIN_DATAIN      12  // MISO (CIPO)
-#define PIN_CHIPSELECT  10  // CS#
+#if !defined(EVE_PIN_REDEFINE)
+#define EVE_PIN_SCLK     13  // SCK
+#define EVE_PIN_MOSI     11  // MOSI (COPI)
+#define EVE_PIN_MISO     12  // MISO (CIPO)
+/// Chip select signal pin 10 (CS#)
+#define EVE_PIN_CS       10  // CS#
 /// Additional power down signal pin 9 (PD#)
-#define PIN_POWERDOWN   9   // PD#
+#define EVE_PIN_PD       9   // PD#
 /// Additional interrupt signal pin 8 (INT#)
-#define PIN_INTERRUPT   8   // INT#
-#endif
+#define EVE_PIN_INT      8   // INT#
+//@}
 
 /** @brief Redefine SPI Pins if supported
  */
 //@{
-#if defined(PIN_REDEFINE) && defined(ARDUINO_ARCH_MBED)
+#if defined(EVE_PIN_REDEFINE) && defined(ARDUINO_ARCH_MBED)
 #if !defined(ARDUINO_AS_MBED_LIBRARY)
-MbedSPI spi_device(PIN_DATAIN, PIN_DATAOUT, PIN_SPICLOCK);
+MbedSPI spi_device(EVE_PIN_MISO, EVE_PIN_MOSI, EVE_PIN_SCLK);
 #else
-SPI spi_device(PIN_DATAOUT, PIN_DATAIN, PIN_SPICLOCK, NC);
+SPI spi_device(EVE_PIN_MOSI, EVE_PIN_MISO, EVE_PIN_SCLK, NC);
 #endif // !defined(ARDUINO_AS_MBED_LIBRARY)
 #else
 #define spi_device SPI
-#endif // defined(PIN_REDEFINE) && defined(ARDUINO_RASPBERRY_PI_PICO)
+#endif // defined(EVE_PIN_REDEFINE) && defined(ARDUINO_RASPBERRY_PI_PICO)
 //@}
 
 int MCU_Init(void) 
@@ -117,19 +118,19 @@ int MCU_Init(void)
 #endif
 
   /* Initialise SPI. */
-#if defined(PIN_REDEFINE) && defined(ARDUINO_ARCH_ESP32)
-  spi_device.begin(PIN_SPICLOCK, PIN_DATAIN, PIN_DATAOUT, -1);
+#if defined(EVE_PIN_REDEFINE) && defined(ARDUINO_ARCH_ESP32)
+  spi_device.begin(EVE_PIN_SCLK, EVE_PIN_MISO, EVE_PIN_MOSI, -1);
 #else
   spi_device.begin();
 #endif
 
   /* Set CS#, PD#, INT# pin directions. */
-  pinMode(PIN_CHIPSELECT, OUTPUT);
-  pinMode(PIN_POWERDOWN, OUTPUT);
-  pinMode(PIN_INTERRUPT, INPUT);
+  pinMode(EVE_PIN_CS, OUTPUT);
+  pinMode(EVE_PIN_PD, OUTPUT);
+  pinMode(EVE_PIN_INT, INPUT);
 
-  digitalWrite(PIN_CHIPSELECT, HIGH);  //disable CS#
-  digitalWrite(PIN_POWERDOWN, HIGH);   //disable HD#
+  digitalWrite(EVE_PIN_CS, HIGH);  //disable CS#
+  digitalWrite(EVE_PIN_PD, HIGH);   //disable HD#
 
   // Set SPI speed to 1 MHz 
   // 1 MHz allows all EVE devices to initialise correctly
@@ -142,8 +143,8 @@ int MCU_Init(void)
 int MCU_Deinit(void) {
 
   /* Leave EVE control signals in a safe state. */
-  digitalWrite(PIN_CHIPSELECT, HIGH);
-  digitalWrite(PIN_POWERDOWN, LOW);
+  digitalWrite(EVE_PIN_CS, HIGH);
+  digitalWrite(EVE_PIN_PD, LOW);
 
   /* Shut down SPI. */
   spi_device.endTransaction();
@@ -180,27 +181,27 @@ int MCU_SetSPIMode(uint8_t mode)
 
 // --------------------- Chip Select line low ----------------------------------
 void MCU_CSlow(void) {
-  digitalWrite(PIN_CHIPSELECT, LOW);  
+  digitalWrite(EVE_PIN_CS, LOW);  
 }
 
 // --------------------- Chip Select line high ---------------------------------
 void MCU_CShigh(void) {
-  digitalWrite(PIN_CHIPSELECT, HIGH);  // disable CS#
+  digitalWrite(EVE_PIN_CS, HIGH);  // disable CS#
 }
 
 // -------------------------- PD line low --------------------------------------
 void MCU_PDlow(void) {
-  digitalWrite(PIN_POWERDOWN, LOW);  // enable HD#
+  digitalWrite(EVE_PIN_PD, LOW);  // enable HD#
 }
 
 // ------------------------- PD line high --------------------------------------
 void MCU_PDhigh(void) {
-  digitalWrite(PIN_POWERDOWN, HIGH);  // disable HD#
+  digitalWrite(EVE_PIN_PD, HIGH);  // disable HD#
 }
 
 // ------------------------ interrupt input ------------------------------------
 int MCU_Int(void) {
-  return digitalRead(PIN_INTERRUPT);
+  return digitalRead(EVE_PIN_INT);
 }
 
 // Exchange a single byte on the SPI bus

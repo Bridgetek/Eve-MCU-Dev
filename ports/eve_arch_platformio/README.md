@@ -20,21 +20,21 @@ Refer to the [Arduino port](../eve_arch_arduino/README.md) for wiring diagrams f
 For other modules the standard Arduino pinout should be overridden to match the module.
 In the `platformio.ini` file for the project the pins for the module can be changed by setting compiler definitions in the `build_flags` section of an environment.
 
-If the `PIN_REDEFINE=` macro is defined (it can be defined to any value) then the 
-`PIN_SPICLOCK`, `PIN_DATAOUT`, `PIN_DATAIN`, `PIN_CHIPSELECT`, `PIN_POWERDOWN` and `PIN_INTERRUPT`
+If the `EVE_PIN_REDEFINE=` macro is defined (it can be defined to any value) then the 
+`EVE_PIN_SCLK`, `EVE_PIN_MOSI`, `EVE_PIN_MISO`, `EVE_PIN_CS`, `EVE_PIN_PD` and `EVE_PIN_INT`
  **must** all be defined for the environment.
 
 ```
 [env:custom_board]
 build_flags =
     ${env.build_flags}
-    -D PIN_REDEFINE=1
-    -D PIN_SPICLOCK=18
-    -D PIN_DATAOUT=23
-    -D PIN_DATAIN=19
-    -D PIN_CHIPSELECT=22
-    -D PIN_POWERDOWN=16
-    -D PIN_INTERRUPT=17
+    -D EVE_PIN_REDEFINE=1
+    -D EVE_PIN_SCLK=18
+    -D EVE_PIN_MOSI=23
+    -D EVE_PIN_MISO=19
+    -D EVE_PIN_CS=22
+    -D EVE_PIN_PD=16
+    -D EVE_PIN_INT=17
 ```
 
 There is support for overridding the default pinout according to this list:
@@ -61,21 +61,21 @@ Refer to the [ESP32 port](../eve_arch_esp32/README.md) for wiring diagrams for s
 For other modules the standard pinout should be overridden to match the module.
 In the `platformio.ini` file for the project the pins for the module can be changed by setting compiler definitions in the `build_flags` section of an environment.
 
-If the `PIN_REDEFINE=` macro is defined (it can be defined to any value) then the 
-`PIN_SPICLOCK`, `PIN_DATAOUT`, `PIN_DATAIN`, `PIN_CHIPSELECT`, `PIN_POWERDOWN` and `PIN_INTERRUPT`
+If the `EVE_PIN_REDEFINE=` macro is defined (it can be defined to any value) then the 
+`EVE_PIN_SCLK`, `EVE_PIN_MOSI`, `EVE_PIN_MISO`, `EVE_PIN_CS`, `EVE_PIN_PD` and `EVE_PIN_INT`
  **must** all be defined for the environment.
 
 ```
 [env:custom_board]
 build_flags =
     ${env.build_flags}
-    -D PIN_REDEFINE=1
-    -D PIN_SPICLOCK=18
-    -D PIN_DATAOUT=23
-    -D PIN_DATAIN=19
-    -D PIN_CHIPSELECT=22
-    -D PIN_POWERDOWN=16
-    -D PIN_INTERRUPT=17
+    -D EVE_PIN_REDEFINE=1
+    -D EVE_PIN_SCLK=18
+    -D EVE_PIN_MOSI=23
+    -D EVE_PIN_MISO=19
+    -D EVE_PIN_CS=22
+    -D EVE_PIN_PD=16
+    -D EVE_PIN_INT=17
 ```
 
 ### Software
