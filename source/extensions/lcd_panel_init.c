@@ -69,9 +69,9 @@
 
 /* INCLUDES ************************************************************************/
 
-#include <extensions/lcd_panel_init.h>
-
 #include <stdint.h>
+
+#include <extensions/lcd_panel_init.h>
 
 /* FUNCTIONS ***********************************************************************/
 
@@ -81,7 +81,8 @@
 #error "IDM2040-21R LCD panel driver configuration is only supported in Pico projects."
 #endif /* defined(PLATFORM_PICO_SDK) */
 
-#include "pico/stdlib.h"
+#include <hardware/gpio.h>
+#include <pico/time.h>
 #include <stdbool.h>
 
 // Pins to match Bridgetek IDM2040-21R module.

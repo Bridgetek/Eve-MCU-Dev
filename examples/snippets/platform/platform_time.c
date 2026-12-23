@@ -41,7 +41,7 @@
 
 #include "platform_time.h"
 
-#if defined(_WIN32) || defined(linux)
+#if defined(_WIN32) || defined(__linux__)
 
 #include <time.h>
 #ifndef _MSC_VER

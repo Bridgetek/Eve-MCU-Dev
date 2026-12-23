@@ -63,6 +63,11 @@
 #define MIN(x, y) (((x) < (y)) ? (x) : (y))
 #endif
 
+// Obtain the platform time in milliseconds for timestamped debug output
+#define GET_TIME() ((unsigned long)platform_get_time())
+
+/* CONSTANTS ***********************************************************************/
+
 // Limit the simulator to a single iteration of the main loop
 #if defined(SOFTWARE_SIMULATOR)
 #define LOOP 0
@@ -70,28 +75,33 @@
 #define LOOP 1
 #endif
 
-// Obtain the platform time in milliseconds for timestamped debug output
-#define GET_TIME() ((unsigned long)platform_get_time())
+/* Temperature configuration */
+
+// Permitted temperature range (degrees Celsius)
+// The numerical readout supports values from 0 to 99.
+static const int temperature_min = 0;
+static const int temperature_max = 30;
+
+// Inactivity timeout for displaying the unconfirmed set temperature
+static const uint32_t set_temperature_timeout_ms = 3000u;
+
+// Enable simulated current temperature updates
+static const bool simulate_current_temperature = true;
+
+/* Screen geometry */
 
 // Set pixel precision to 1/16th of a pixel on EVE1
 #define PIX_PRECISION 16
 
-// Calculate the outer arc radius for a diameter of 90% of the display width
-#define ARC_RADIUS_OUTER ((EVE_DISP_WIDTH * 90u) / 200u)
-
-/* CONSTANTS ***********************************************************************/
-
-/* Temperature configuration */
-
-// Permitted temperature range (degrees Celsius)
-static const int temperature_min = 0;
-static const int temperature_max = 30;
-
-/* Screen geometry */
+// Bitmap transformation coefficient precision (8 fractional bits)
+#define BITMAP_TRANSFORM_PRECISION 256
 
 // Centre of the display
 static const uint16_t centre_x = EVE_DISP_WIDTH / 2;
 static const uint16_t centre_y = EVE_DISP_HEIGHT / 2;
+
+// Calculate the outer arc radius for a diameter of 90% of the display width
+#define ARC_RADIUS_OUTER ((EVE_DISP_WIDTH * 90u) / 200u)
 
 // Inner and outer arc radii
 static const uint16_t arc_radius_outer = ARC_RADIUS_OUTER;
@@ -103,14 +113,19 @@ static const uint16_t arc_end = DEG2FURMAN(300);
 
 /* Animation configuration */
 
-// Arc fill animation step per screen update
-// Adjust this value to alter the speed of the arc fill and number scrolling
+// Arc fill step per animation interval; also sets the minimum readout scroll speed
 static const int32_t arc_fill_step = 256;
 
-// Vertical gap between scrolling numbers
+// Minimum interval between display frame register reads
+static const uint32_t frame_poll_interval_ms = 8u;
+
+// Vertical gap between consecutive scrolling numbers in pixels
 static const int32_t readout_gap = 24;
 
-/* Touch tags */
+// Readout scrolling speed divisor (higher values reduce scrolling speed)
+static const int32_t readout_speed_divisor = 24;
+
+/* Touch */
 
 // Arc tag for touch tracking
 static const uint8_t arc_touch_tag = 10;
@@ -119,10 +134,17 @@ static const uint8_t arc_touch_tag = 10;
 static const uint8_t background_tag = 100;
 static const uint8_t inactive_tag = 255;
 
+// Screen coordinate value when no touch is present
+#define TOUCH_SCREEN_NO_TOUCH 0x80008000u
+
+/* EVE interrupt flags */
+
+#define INTERRUPT_FLAGS (EVE_INT_CONVCOMPLETE)
+
 /* Serial communication */
 
 // Select the serial interface used for temperature communication
-static const IDM2040_21R_SERIAL_PORT serial_port = IDM2040_21R_RS485;
+static const IDM2040_21R_SERIAL_PORT serial_port = IDM2040_21R_UART;
 
 // Configure the serial interface baud rates
 static const uint32_t uart_baud = 9600;
@@ -131,13 +153,21 @@ static const uint32_t rs485_baud = 9600;
 /* LOCAL VARIABLES ****************************************************************/
 
 /* Temperature state */
-
-// Application temperature values (degrees Celsius)
+ 
+// Selected set temperature (degrees Celsius)
 static int temperature_set = 0;
+
+// Current measured or simulated temperature (degrees Celsius)
 static int temperature_current = 0;
 
-// Select whether to display the set or current temperature
+// Last confirmed set temperature (degrees Celsius)
+static int temperature_confirmed = 0;
+
+// Select whether the main readout displays the set or current temperature
 static bool show_set_temperature = false;
+
+// Timestamp of the last set temperature adjustment or arc touch release
+static uint32_t last_set_temperature_activity = 0;
 
 /* Input state */
 
@@ -152,8 +182,8 @@ static uint8_t pen_up_tag = 0;
 
 /* Screen state */
 
-// Screen update flag
-static bool screen_render = true;
+// Full display-list update required
+static bool screen_render = false;
 
 // Normalised current temperature fill and animation target (0 to 65535)
 static uint16_t arc_fill = 0;
@@ -161,6 +191,12 @@ static uint16_t arc_fill_target = 0;
 
 // Scrolling temperature number readout position
 static int32_t readout_position = 0;
+
+// Macro-only readout update required
+static bool readout_render = false;
+
+// Lower value of the readout pair selected for the display list
+static int readout_rendered_value = -1;
 
 /* Static screen content */
 
@@ -185,8 +221,37 @@ static uint16_t temperature_to_arc_value(int temperature)
 }
 
 /**
+ * @brief Check for an unconfirmed set temperature timeout.
+ * @details Returns the numerical readout to displaying the current
+ *          temperature following a period of inactivity. The timeout
+ *          is suspended whilst the push-button or a touch initiated
+ *          on the arc is held.
+ * @note The selected and confirmed set temperatures remain unchanged
+ *       when the timeout expires.
+ */
+static void check_set_temperature_timeout(void)
+{
+    // Only check the timeout while displaying the set temperature
+    if (!show_set_temperature || button_pressed)
+        return;
+
+    // Suspend the timeout during an active arc touch
+    if (pen_down_tag == arc_touch_tag)
+        return;
+
+    // Return to displaying the current temperature after inactivity
+    if (((uint32_t)GET_TIME() - last_set_temperature_activity) >=
+        set_temperature_timeout_ms)
+    {
+        show_set_temperature = false;
+        screen_render = true;
+    }
+}
+
+/**
  * @brief Update the selected set temperature and display its value.
- *
+ * @details Restarts the set temperature inactivity timeout following
+ *          a rotary encoder or touchscreen adjustment.
  * @param temperature Requested set temperature in degrees Celsius.
  */
 static void update_set_temperature(int temperature)
@@ -194,12 +259,15 @@ static void update_set_temperature(int temperature)
     // Limit the temperature to the permitted range
     temperature = MAX(temperature_min, MIN(temperature_max, temperature));
 
+    // Restart the set temperature inactivity timeout
+    last_set_temperature_activity = GET_TIME();
+
     // Update the set temperature if required
     if (temperature != temperature_set)
     {
         temperature_set = temperature;
 
-        // Display the set temperature unless the button is pressed
+        // Keep the set temperature visible after adjustment unless the button is pressed
         if (!button_pressed)
             show_set_temperature = true;
 
@@ -210,7 +278,10 @@ static void update_set_temperature(int temperature)
 
 /**
  * @brief Update the current temperature and its arc fill target.
- *
+ * @details Limits the supplied temperature to the permitted range and
+ *          requests a screen update when the current temperature changes.
+ *          Generates a debug message when the current temperature changes
+ *          to match the confirmed set point.
  * @param temperature Current measured or simulated temperature in degrees Celsius.
  */
 static void update_current_temperature(int temperature)
@@ -222,27 +293,74 @@ static void update_current_temperature(int temperature)
     if (temperature != temperature_current)
     {
         temperature_current = temperature;
+
+        // Report when the current temperature reaches the confirmed set point
+        if (temperature_current == temperature_confirmed)
+        {
+            EVE_DEBUG_PRINTF("[%lu ms] Current temperature reached set point: %d\n",
+                            GET_TIME(), temperature_current);
+        }
+
+        // Update arc fill target
         arc_fill_target = temperature_to_arc_value(temperature_current);
+
+        // Request a screen update
         screen_render = true;
     }
 }
 
 /**
- * @brief Update the scrolling temperature readout and synchronise its
- *        position with the arc fill when displaying the current temperature.
- *
- * @details Scroll towards the set temperature during user adjustment,
- *          display it immediately whilst the button is pressed, and
- *          follow the arc fill animation when displaying the current
- *          temperature.
- *
- * @param font Pointer to the font asset properties structure.
+ * @brief Select the lower of two consecutive temperatures used to render
+ *        the two consecutive numbers required for readout scrolling.
+ * @param font Font asset properties.
+ * @return Lower temperature of the numerical pair, within the permitted range.
+ */
+static int get_readout_lower_temperature(const EVE_ASSET_PROPS *font)
+{
+    // Calculate the vertical spacing between consecutive numbers
+    const int32_t spacing = font->Height + readout_gap;
+
+    // Select the target temperature based on the current display mode
+    const int target = (show_set_temperature || button_pressed) ?
+                       temperature_set : temperature_current;
+
+    // Convert the target temperature to a scroll position in pixels
+    const int32_t target_position =
+        (target - temperature_min) * spacing;
+
+    // Determine the lower temperature from the current scroll position
+    int value = temperature_min +
+                (readout_position / spacing);
+
+    // When a number is centred and scrolling towards a lower temperature,
+    // select the preceding pair so the incoming number is already available
+    if ((readout_position % spacing == 0) &&
+        (target_position < readout_position) &&
+        (value > temperature_min))
+    {
+        value--;
+    }
+
+    // Retain the final valid pair to avoid displaying a temperature
+    // above the permitted maximum
+    return MIN(value, temperature_max - 1);
+}
+
+/**
+ * @brief Advance the scrolling readout and request a full or macro-only update.
+ * @details Show the set value immediately while the button is pressed, scroll
+ *          towards it during adjustment, or follow the current-temperature arc.
+ * @param font Font asset properties.
  */
 static void update_temperature_readout(const EVE_ASSET_PROPS *font)
 {
+    // Calculate the vertical spacing between consecutive temperatures in pixels
     const int32_t spacing = font->Height + readout_gap;
+
+    // Calculate the total temperature range in degrees Celsius
     const int32_t temperature_range = temperature_max - temperature_min;
 
+    // New scroll position of the numerical readout in pixels
     int32_t position;
 
     if (button_pressed)
@@ -266,10 +384,6 @@ static void update_temperature_readout(const EVE_ASSET_PROPS *font)
     }
     else
     {
-        // Select the temperature to display
-        const int temperature = show_set_temperature ?
-                                temperature_set : temperature_current;
-
         // Calculate the minimum scrolling step relative to the arc fill step
         const int32_t min_step = MAX(1, (int32_t)(
             ((uint32_t)arc_fill_step * temperature_range *
@@ -279,14 +393,15 @@ static void update_temperature_readout(const EVE_ASSET_PROPS *font)
         const int32_t max_step = MAX(1, spacing / 2);
 
         // Calculate the target scrolling position
-        const int32_t target = (temperature - temperature_min) * spacing;
+        const int32_t target = (temperature_set - temperature_min) * spacing;
 
         // Calculate the signed remaining distance
         const int32_t remaining = target - readout_position;
         const int32_t distance = (remaining < 0) ? -remaining : remaining;
 
-        // Calculate the scrolling speed based on the remaining distance
-        const int32_t readout_step = MIN(max_step, MAX(min_step, distance / 12));
+        // Calculate the scrolling step based on the remaining distance
+        const int32_t readout_step =
+            MIN(max_step, MAX(min_step, distance / readout_speed_divisor));
 
         // Limit the step to prevent overshooting the target
         const int32_t step = MIN(readout_step, distance);
@@ -295,12 +410,45 @@ static void update_temperature_readout(const EVE_ASSET_PROPS *font)
         position = readout_position + ((remaining < 0) ? -step : step);
     }
 
-    // Update the readout position if required
+    // Request an update only when the scroll position changes
     if (position != readout_position)
     {
         readout_position = position;
-        screen_render = true;
+
+        // Calculate the scroll offset in pixels from the lower temperature
+        // of the numerical pair currently included in the display list
+        const int32_t offset = readout_position -
+            ((readout_rendered_value - temperature_min) * spacing);
+
+        // Regenerate the display list only if the readout moves
+        // outside the numerical pair currently being displayed
+        if (offset < 0 || offset > spacing)
+        {
+            // Request a screen update
+            screen_render = true;
+        }
+        else
+        {
+            // Request a readout update
+            readout_render = true;
+        }
     }
+}
+
+/**
+ * @brief Check whether the temperature readout requires further scrolling.
+ * @param font Font asset properties.
+ * @return True if the readout has yet to reach its target position.
+ */
+static bool readout_animation_active(const EVE_ASSET_PROPS *font)
+{
+    // Select the target temperature based on the current display mode
+    const int temperature = (show_set_temperature || button_pressed) ?
+                            temperature_set : temperature_current;
+
+    // Check whether the readout has reached the target scroll position in pixels
+    return readout_position != ((temperature - temperature_min) *
+                               (font->Height + readout_gap));
 }
 
 /**
@@ -329,10 +477,14 @@ static void animate_arc_fill(void)
 /* Input handling */
 
 /**
- * @brief Process rotary encoder and button inputs, updating the set
- *        temperature and simulating the current temperature on button release.
- * @return true if the set temperature has been confirmed by releasing
- *         the push-button, otherwise false.
+ * @brief Process rotary encoder and push-button inputs.
+ * @details Updates the selected set temperature and confirms the selection
+ *          on button release. When current temperature simulation is enabled,
+ *          the current temperature is updated to the confirmed set point.
+ *          Generates a debug message if the current temperature already
+ *          matches the confirmed set point.
+ * @return True if the push-button has been released and the selected
+ *         set temperature confirmed, otherwise false.
  */
 static bool check_encoder_button_input(void)
 {
@@ -358,10 +510,22 @@ static bool check_encoder_button_input(void)
         // Select the temperature displayed by the readout
         show_set_temperature = button_pressed;
 
-        // Simulate the current temperature reaching the selected set temperature
-        // when the button is released
+        // Confirm the selected set temperature when the button is released
         if (!button_pressed)
-            update_current_temperature(temperature_set);
+        {
+            temperature_confirmed = temperature_set;
+
+            // Report if the confirmed set point matches the current temperature
+            if (temperature_confirmed == temperature_current)
+            {
+                EVE_DEBUG_PRINTF("[%lu ms] Current temperature matches confirmed set point: %d\n",
+                                GET_TIME(), temperature_current);
+            }
+
+            // Simulate the current temperature when enabled
+            if (simulate_current_temperature)
+                update_current_temperature(temperature_confirmed);
+        }
 
         // Request a screen update
         screen_render = true;
@@ -372,27 +536,55 @@ static bool check_encoder_button_input(void)
 }
 
 /**
- * @brief Process touchscreen input, detect pen-down and pen-up tag
- *        transitions, and process any relevant touch input.
- *
- * @note Touch tags background_tag and inactive_tag are ignored.
+ * @brief Process touchscreen input and update the set temperature
+ *        using the rotary arc tracker.
+ * @details Called by process_eve_interrupts() following a touch
+ *          conversion complete interrupt. As the touch tag lookup
+ *          takes a full display frame, screen coordinates and tag
+ *          values may not be synchronised. Physical contact is
+ *          therefore determined independently of the touch tag.
+ *          Pen-down and pen-up tag transitions are detected before
+ *          filtering background and inactive touch regions.
+ *          Releasing a touch initiated on the arc restarts the set
+ *          temperature inactivity timeout.
+ * @note The pen-down tag is retained until release. The pen-up tag is
+ *       retained until processed by the application or a new tagged
+ *       touch begins.
+ * @note Rotary tracking requires the initial touch to occur on the arc
+ *       and the current touch tag to remain within the arc region.
  */
-static void check_touch_input(void)
+static void process_touch_input(void)
 {
-    /* Check for button presses */
-    // Read the current touch tag
-    tag_val = EVE_LIB_MemRead8(EVE_REG_TOUCH_TAG);
+    EVE_DEBUG_PRINTF("[%lu ms] Touch interrupt detected.\n", GET_TIME());
 
-    // Ignore background and inactive touch regions
-    if (tag_val == background_tag || tag_val == inactive_tag)
+    // Determine physical contact independently of the touch tag,
+    // as the tag lookup takes a full display frame
+    const bool touching =
+        (EVE_LIB_MemRead32(EVE_REG_TOUCH_SCREEN_XY) != TOUCH_SCREEN_NO_TOUCH);
+
+    // Read the touch tag whilst contact is maintained, otherwise force
+    // it to zero to detect pen-up without waiting for the tag to update
+    tag_val = touching ? EVE_LIB_MemRead8(EVE_REG_TOUCH_TAG) : 0;
+
+    // Preserve the previous tag if contact is maintained but the tag
+    // lookup has not yet completed, preventing a false pen-up event
+    if (touching && tag_val == 0)
         return;
 
+    /* Restart the set temperature timeout when an arc touch is released */
+    if (!touching && pen_down_tag == arc_touch_tag)
+        last_set_temperature_activity = GET_TIME();
+
     /* Check for pen up and pen down tags */
+
     // Check for pen down
     if ((last_tag_val == 0) && (tag_val != 0))
     {
         pen_down_tag = tag_val;
         pen_up_tag = 0;
+
+        EVE_DEBUG_PRINTF("[%lu ms] Valid touch detected, tag: %u.\n",
+                         GET_TIME(), (unsigned int)pen_down_tag);
     }
 
     // Check for pen up
@@ -400,19 +592,29 @@ static void check_touch_input(void)
     {
         pen_up_tag = last_tag_val;
         pen_down_tag = 0;
+
+        EVE_DEBUG_PRINTF("[%lu ms] Touch released, tag: %u.\n",
+                         GET_TIME(), (unsigned int)pen_up_tag);
     }
 
-    // Set last tag value
+    // Retain the tag for transition detection
     last_tag_val = tag_val;
 
-    /* Perfrom logic for the arc touch tracker */
-    if(tag_val == arc_touch_tag)
-    {
+    // Ignore background and inactive touch regions
+    if (tag_val == background_tag || tag_val == inactive_tag)
+        return;
 
-        EVE_DEBUG_PRINTF("[%lu ms] Valid arc touch detected.\n", GET_TIME());
-        
+    /* Perform logic for the arc touch tracker */
+
+    // Track only touches initiated on and still within the arc
+    if ((pen_down_tag == arc_touch_tag) && (tag_val == arc_touch_tag))
+    {
         // Read the rotary tracker register
         const uint32_t track_value = EVE_LIB_MemRead32(EVE_REG_TRACKER);
+
+        // Ensure the tracker value belongs to the arc gauge
+        if ((track_value & 0xFFFFu) != arc_touch_tag)
+            return;
 
         // Extract the current touch angle in furmans
         const uint16_t touch_angle = (uint16_t)(track_value >> 16);
@@ -430,44 +632,215 @@ static void check_touch_input(void)
             (int)(((uint32_t)arc_offset * (temperature_max - temperature_min) +
                    (arc_range / 2u)) / arc_range);
 
-        // Update the set temperature
-        update_set_temperature(value);
+        // Update the set temperature when the calculated value changes
+        if (value != temperature_set)
+        {
+            update_set_temperature(value);
 
-        EVE_DEBUG_PRINTF("[%lu ms] Touch input processed.\n", GET_TIME());
+            EVE_DEBUG_PRINTF("[%lu ms] Arc tracker updated set temperature, tag: %u, value: %d.\n",
+                             GET_TIME(), (unsigned int)arc_touch_tag, value);
+        }
+    }
+}
+
+/* EVE interrupt handling */
+
+/**
+ * @brief Configure and enable the selected EVE interrupts on INT#.
+ * @details Configures the interrupt mask using INTERRUPT_FLAGS and
+ *          consumes any pending configured interrupt flags before
+ *          enabling the EVE interrupt output.
+ */
+static void eve_interrupt_init(void)
+{
+    EVE_DEBUG_PRINTF("[%lu ms] Initialising EVE interrupts...\n",
+                     GET_TIME());
+
+    // Disable the EVE interrupt output during configuration
+    EVE_LIB_MemWrite8(EVE_REG_INT_EN, 0);
+
+    // Enable configured interrupts only
+    EVE_LIB_MemWrite8(EVE_REG_INT_MASK, INTERRUPT_FLAGS);
+
+    // Consume any pending configured interrupt flags
+    EVE_LIB_GetInterrupt(INTERRUPT_FLAGS);
+
+    // Enable the EVE INT# output
+    EVE_LIB_MemWrite8(EVE_REG_INT_EN, 1);
+}
+
+/**
+ * @brief Check and process the configured EVE interrupt flags.
+ * @details Checks the active-low INT# signal before retrieving the
+ *          configured interrupt flags to minimise SPI transactions.
+ *          Each returned flag is checked independently and the
+ *          corresponding processing function is called.
+ */
+static void process_eve_interrupts(void)
+{
+    // Only read the interrupt flags when INT# is asserted
+    if (EVE_LIB_Int() != 0)
+        return;
+
+    // Retrieve and consume the configured interrupt flags
+    const uint8_t flags = EVE_LIB_GetInterrupt(INTERRUPT_FLAGS);
+
+    // Process touch conversion complete interrupt
+    if (flags & EVE_INT_CONVCOMPLETE)
+    {
+        process_touch_input();
     }
 }
 
 /* Serial communication */
 
 /**
- * @brief Transmit the selected set temperature over the configured
- *        serial interface.
- * @note The temperature is transmitted as an ASCII string and is
- *       terminated with a carriage return and line feed.
+ * @brief Queue the confirmed set temperature for transmission on Core 1.
+ * @note The temperature is transmitted as an ASCII string terminated
+ *       with a carriage return and line feed.
+ * @note Transmission is independent of the current temperature and
+ *       whether current temperature simulation is enabled.
  */
-static void send_set_temperature(void)
+static void send_confirmed_temperature(void)
 {
     char data[16];
 
-    // Convert the set temperature to an ASCII string
-    const int length = snprintf(data, sizeof(data), "%d\r\n",
-                                temperature_set);
+    // Convert the confirmed set temperature to an ASCII string
+    const int length = snprintf(data, sizeof(data), "%d\r\n", temperature_confirmed);
 
     // Validate the formatted string length
     if (length <= 0 || (size_t)length >= sizeof(data))
         return;
 
-    // Transmit the set temperature
-    if (serial_write(serial_port, (const uint8_t *)data, (size_t)length))
+    // Queue the confirmed set temperature for transmission on Core 1
+    if (serial_async_write(serial_port, (const uint8_t *)data, (size_t)length))
     {
-        EVE_DEBUG_PRINTF("[%lu ms] Set temperature transmitted: %d C.\n",
+        EVE_DEBUG_PRINTF("[%lu ms] Set temperature transmission queued on %s, value: %d\n",
                          GET_TIME(),
-                         temperature_set);
+                         (serial_port == IDM2040_21R_UART) ? "UART" : "RS485",
+                         temperature_confirmed);
     }
     else
     {
-        EVE_DEBUG_ERROR("[%lu ms] ERROR: Set temperature transmission failed.\n",
-                        GET_TIME());
+        EVE_DEBUG_ERROR("[%lu ms] ERROR: Unable to queue set temperature transmission on %s.\n",
+                        GET_TIME(),
+                        (serial_port == IDM2040_21R_UART) ? "UART" : "RS485");
+    }
+}
+
+/**
+ * @brief Process incoming ASCII current temperature measurements.
+ * @details Accumulates numerical characters across serial receive events
+ *          and updates the current temperature when a valid integer
+ *          terminated by a carriage return or line feed is received.
+ *          Valid measurements are reported through debug output.
+ *          Invalid or out-of-range messages are discarded until the next
+ *          line terminator. Receive error events invalidate the accumulated
+ *          measurement until the next line terminator is received.
+ * @param event Serial receive data or receive error event.
+ * @note Only processes the selected serial interface when
+ *       current temperature simulation is disabled.
+ */
+static void process_serial_rx_data(const SERIAL_EVENT *event)
+{
+    enum { RX_EMPTY = -1, RX_INVALID = -2 };
+
+    static int temperature = RX_EMPTY;
+
+    // Ignore received data when simulation is enabled or from unused interfaces
+    if (simulate_current_temperature || event->port != serial_port)
+        return;
+
+    // Invalidate the accumulated measurement following a receive error
+    if (event->type == SERIAL_EVENT_RX_ERROR)
+    {
+        temperature = RX_INVALID;
+        return;
+    }
+
+    // Process received characters
+    for (size_t i = 0; i < event->length; i++)
+    {
+        const uint8_t c = event->data[i];
+
+        // Process a complete temperature message
+        if (c == '\r' || c == '\n')
+        {
+            if (temperature >= temperature_min &&
+                temperature <= temperature_max)
+            {
+                // Report the received current temperature
+                EVE_DEBUG_PRINTF("[%lu ms] Current temperature received on %s, value: %d\n",
+                                 GET_TIME(),
+                                 event->port == IDM2040_21R_UART ? "UART" : "RS485",
+                                 temperature);
+
+                update_current_temperature(temperature);
+            }
+
+            temperature = RX_EMPTY;
+        }
+        // Accumulate numerical characters
+        else if (temperature != RX_INVALID && c >= '0' && c <= '9')
+        {
+            if (temperature == RX_EMPTY)
+                temperature = 0;
+
+            temperature = (temperature * 10) + (c - '0');
+
+            if (temperature > temperature_max)
+                temperature = RX_INVALID;
+        }
+        else
+        {
+            temperature = RX_INVALID;
+        }
+    }
+}
+
+/**
+ * @brief Process serial communication events received from Core 1.
+ * @details Processes transmission results, incoming current temperature
+ *          measurements and accumulated receive errors on Core 0.
+ *          A maximum of eight events are processed per application
+ *          iteration to limit the impact on display updates.
+ */
+static void process_serial_events(void)
+{
+    SERIAL_EVENT event;
+
+    // Process up to eight events per application iteration
+    for (uint32_t i = 0; i < 8u && serial_async_get_event(&event); i++)
+    {
+        if (event.type == SERIAL_EVENT_TX_COMPLETE)
+        {
+            // Report the transmission result and any associated error flags
+            if (event.success)
+                EVE_DEBUG_PRINTF("[%lu ms] %s transmission complete.\n",
+                                GET_TIME(),
+                                event.port == IDM2040_21R_UART ? "UART" : "RS485");
+            else
+                EVE_DEBUG_ERROR("[%lu ms] ERROR: %s transmission failed: 0x%02lX.\n",
+                                GET_TIME(),
+                                event.port == IDM2040_21R_UART ? "UART" : "RS485",
+                                (unsigned long)event.errors);
+        }
+        else if (event.type == SERIAL_EVENT_RX_DATA)
+        {
+            // Process incoming current temperature measurements
+            process_serial_rx_data(&event);
+        }
+        else if (event.type == SERIAL_EVENT_RX_ERROR)
+        {
+            // Discard any incomplete temperature message
+            process_serial_rx_data(&event);
+
+            // Report accumulated receive errors
+            EVE_DEBUG_ERROR("[%lu ms] ERROR: %s receive error: 0x%02lX.\n",
+                            GET_TIME(),
+                            event.port == IDM2040_21R_UART ? "UART" : "RS485",
+                            (unsigned long)event.errors);
+        }
     }
 }
 
@@ -513,18 +886,16 @@ static void send_set_temperature(void)
  * @param y Centre Y coordinate in pixels.
  * @param r0 Inner radius in pixels.
  * @param r1 Outer radius in pixels (maximum 255).
- * @param a0 Starting angle in furmans.
- * @param a1 Ending angle in furmans.
- * @param alpha Inactive section opacity (0 to 255).
- * @param bitmap Pointer to the RGB565 gradient bitmap asset properties.
- * @param indicator_val Indicator position within the arc (0 to 65535).
- * @param fill_val Active fill position within the arc (0 to 65535).
- * @param sample_fill Select the fill endpoint rather than the indicator for colour sampling.
- * @param[out] colour_sample_addr Pointer to receive the RAM_G address
- *                                of the selected RGB565 pixel for colour
- *                                sampling, or -1 if the gauge parameters
- *                                are invalid. Pass NULL to disable
- *                                colour sampling.
+ * @param a0 Start angle in furmans.
+ * @param a1 End angle in furmans.
+ * @param alpha Inactive arc opacity (0 to 255).
+ * @param bitmap Loaded gradient bitmap asset with a valid handle.
+ * @param[out] colour_sample_addr RAM_G address of the selected RGB565 pixel.
+ *                                Pass NULL to disable sampling. For valid
+ *                                radii, initialised to -1 if sampling fails.
+ * @param indicator_val Indicator position (0 to 65535).
+ * @param fill_val Active fill position (0 to 65535).
+ * @param sample_fill True to sample the fill endpoint; false for the indicator.
  */
 static void arc_point_gauge(int16_t x, int16_t y,
                             uint16_t r0, uint16_t r1,
@@ -551,9 +922,7 @@ static void arc_point_gauge(int16_t x, int16_t y,
     uint16_t range = (uint16_t)(a1 - a0);
 
     if (range & 0x8000u)
-    {
         reverse = 1;
-    }
     else if (range < 0x10u)
     {
         // Special case for equal or nearly equal angles
@@ -616,7 +985,7 @@ static void arc_point_gauge(int16_t x, int16_t y,
 
     if (!full_circle)
     {
-        // Include the radius of the rounded endpoints
+        // Include the rounded endpoint radii
         min_y = MIN(arc_start_y, arc_end_y) - end_point_size;
         max_y = MAX(arc_start_y, arc_end_y) + end_point_size;
 
@@ -649,8 +1018,8 @@ static void arc_point_gauge(int16_t x, int16_t y,
     const uint16_t grad_height = (uint16_t)(grad_y_end - grad_y + 1);
 
     // Convert the source bitmap dimensions to bitmap transformation units
-    const int32_t bitmap_width = (int32_t)bitmap->Width * 256L;
-    const int32_t bitmap_height = (int32_t)bitmap->Height * 256L;
+    const int32_t bitmap_width = (int32_t)bitmap->Width * BITMAP_TRANSFORM_PRECISION;
+    const int32_t bitmap_height = (int32_t)bitmap->Height * BITMAP_TRANSFORM_PRECISION;
 
     // Calculate the bitmap scaling coefficients
     const int32_t scale_x = bitmap_width / grad_width;
@@ -660,10 +1029,10 @@ static void arc_point_gauge(int16_t x, int16_t y,
     const int32_t offset_x = (bitmap_width - (scale_x * grad_width)) / 2;
     const int32_t offset_y = (bitmap_height - (scale_y * grad_height)) / 2;
 
-    // Initialise both angular stencil bits
+    // Initialise the stencil bits
     // Bit 0: Active angular section
-    // Bit 1: Area already drawn by the arc (initially clear)
-    // Bit 7: Area outside the arc
+    // Bit 1: Pixels already drawn by the arc (initially clear)
+    // Bit 7: Angular cut-out outside the arc
     const uint8_t initial_stencil =
         (active_reverse ? 0x01u : 0) |
         ((!full_circle && !reverse) ? 0x80u : 0);
@@ -672,17 +1041,16 @@ static void arc_point_gauge(int16_t x, int16_t y,
     // Prepare the alpha and stencil buffers
     //--------------------------------------------------------------------------
 
-    // Save graphics context
     EVE_SAVE_CONTEXT();
 
-    // Scissor to size of widget
+    // Restrict drawing to the gradient bounds
     EVE_SCISSOR_SIZE(grad_width, grad_height);
     EVE_SCISSOR_XY(grad_x, grad_y);
 
-    // Disable colour channels
+    // Enable alpha writes only
     EVE_COLOR_MASK(0, 0, 0, 1);
 
-    // Clear stencil and colour buffers
+    // Clear alpha and stencil within the scissor region
     EVE_CLEAR_COLOR_A(0);
     EVE_CLEAR_STENCIL(initial_stencil);
     EVE_STENCIL_MASK(255);
@@ -704,7 +1072,7 @@ static void arc_point_gauge(int16_t x, int16_t y,
         // Disable colours and alpha for stencilling
         EVE_COLOR_MASK(0, 0, 0, 0);
 
-        // Invert the stencil where the preceding shape is drawn
+        // Invert stencil bits when drawing the angular masks
         EVE_STENCIL_OP(EVE_STENCIL_INVERT, EVE_STENCIL_INVERT);
 
         //----------------------------------------------------------------------
@@ -735,12 +1103,12 @@ static void arc_point_gauge(int16_t x, int16_t y,
             // Use an edge strip from the right
             EVE_BEGIN(EVE_BEGIN_EDGE_STRIP_R);
 
-            // Add vertices
+            // Define the angular sector
             EVE_VERTEX2F(start_x, start_y);
             EVE_VERTEX2F((int16_t)cx, (int16_t)cy);
             EVE_VERTEX2F(end_x, end_y);
 
-            // Add an intermediate stretcher point for arcs > 90 degrees
+            // Extend the sector boundary for spans over 90 degrees
             if (sector_range > 0x4000u)
             {
                 const uint16_t a_int = (uint16_t)(sector_start + 0x4000u);
@@ -777,12 +1145,12 @@ static void arc_point_gauge(int16_t x, int16_t y,
             // Use an edge strip from the right
             EVE_BEGIN(EVE_BEGIN_EDGE_STRIP_R);
 
-            // Add vertices
+            // Define the angular sector
             EVE_VERTEX2F(start_x, start_y);
             EVE_VERTEX2F((int16_t)cx, (int16_t)cy);
             EVE_VERTEX2F(end_x, end_y);
 
-            // Add an intermediate stretcher point for arcs > 90 degrees
+            // Extend the sector boundary for spans over 90 degrees
             if (sector_range > 0x4000u)
             {
                 const uint16_t a_int = (uint16_t)(sector_start + 0x4000u);
@@ -861,7 +1229,7 @@ static void arc_point_gauge(int16_t x, int16_t y,
 
     if (!full_circle || active_range)
     {
-        // Configure the rounded points for the active section
+        // Configure the rounded endpoints
         // Set bit 1 to identify pixels already drawn
         EVE_STENCIL_FUNC(EVE_TEST_ALWAYS, 0x02, 0x02);
         EVE_STENCIL_OP(EVE_STENCIL_KEEP, EVE_STENCIL_REPLACE);
@@ -894,8 +1262,8 @@ static void arc_point_gauge(int16_t x, int16_t y,
             if (alpha != 255)
                 EVE_COLOR_A(alpha);
 
-            // Draw point
-            EVE_VERTEX2F(arc_end_x, arc_end_y);
+                // Draw point
+                EVE_VERTEX2F(arc_end_x, arc_end_y);
 
             if (alpha != 255)
                 EVE_COLOR_A(255);
@@ -903,7 +1271,7 @@ static void arc_point_gauge(int16_t x, int16_t y,
     }
 
     //--------------------------------------------------------------------------
-    // Draw the value indicator and its shadow
+    // Draw the indicator and its shadow
     //--------------------------------------------------------------------------
 
     // Calculate the indicator angle independently of the active fill
@@ -917,7 +1285,7 @@ static void arc_point_gauge(int16_t x, int16_t y,
     const int16_t indicator_y = (indicator_angle == fill_angle) ?
         fill_y : (int16_t)(cy + CIRC_Y(centreline_radius, indicator_angle));
 
-    // Use the active stencil value for the indicator
+    // Set bit 1 as the indicator stencil reference
     EVE_STENCIL_FUNC(EVE_TEST_ALWAYS, 0x02, 0x02);
     EVE_STENCIL_OP(EVE_STENCIL_KEEP, EVE_STENCIL_KEEP);
 
@@ -952,7 +1320,7 @@ static void arc_point_gauge(int16_t x, int16_t y,
     // Enable RGB writes whilst preserving the alpha mask
     EVE_COLOR_MASK(1, 1, 1, 0);
 
-    // Prevent modulation of the bitmap colours
+    // Preserve the gradient bitmap colours
     EVE_COLOR_RGB(255, 255, 255);
     EVE_COLOR_A(255);
 
@@ -1006,14 +1374,15 @@ static void arc_point_gauge(int16_t x, int16_t y,
         const int32_t local_x = (int32_t)sample_x - grad_vertex_x;
         const int32_t local_y = (int32_t)sample_y - grad_vertex_y;
 
-        // Transform the sampling position into bitmap pixel coordinates
+        // Transform the sampling position into bitmap pixel coordinates,
+        // accounting for vertex and bitmap transformation fixed-point precision
         const int32_t bitmap_x =
             ((local_x * scale_x) + (offset_x * PIX_PRECISION)) /
-            (256 * PIX_PRECISION);
+            (BITMAP_TRANSFORM_PRECISION * PIX_PRECISION);
 
         const int32_t bitmap_y =
             ((local_y * scale_y) + (offset_y * PIX_PRECISION)) /
-            (256 * PIX_PRECISION);
+            (BITMAP_TRANSFORM_PRECISION * PIX_PRECISION);
 
         // Restrict the sampling coordinates to the bitmap dimensions
         const uint16_t pixel_x = MAX(0, MIN((int32_t)bitmap->Width - 1, bitmap_x));
@@ -1028,17 +1397,14 @@ static void arc_point_gauge(int16_t x, int16_t y,
 }
 
 /**
- * @brief Configure a ring-shaped touch region and rotary tracker for the
- *        arc gauge, with a 10-pixel outer radius tolerance and a 20-pixel
- *        inner radius tolerance.
- *
- * @note Touch tag 255 must be reserved and ignored by the touch input handler.
- * @note The graphics context is saved and restored.
+ * @brief Add a ring-shaped touch region and configure the rotary tracker.
+ * @details Extend the outer radius by 10 pixels and the inner region towards
+ *          the centre by 20 pixels.
+ * @note The input handler must ignore inactive_tag.
  */
-static void add_arc_tracker(void) {
+static void add_arc_tracker(void)
+{
 
-    // Add a touch tracker to the arc gauge
-    // Save graphics context
     EVE_SAVE_CONTEXT();
 
     // Disable colour and alpha buffer writes
@@ -1046,69 +1412,160 @@ static void add_arc_tracker(void) {
 
     // Enable tagging
     EVE_TAG_MASK(1);
-    // Draw points
     EVE_BEGIN(EVE_BEGIN_POINTS);
 
-    // Set desried touch tag
+    // Tag the outer circle with a 10-pixel tolerance
     EVE_TAG(arc_touch_tag);
-    // Set size larger that outer radii
     EVE_POINT_SIZE((arc_radius_outer + 10) * 16);
-    // Draw the outer tagged circle
     EVE_VERTEX2F(centre_x * PIX_PRECISION, centre_y * PIX_PRECISION);
 
-    // Overwrite the inner circle with an unused tag
+    // Exclude the centre, leaving a 20-pixel inner tolerance
     EVE_TAG(inactive_tag);
-    // Set size larger that outer radii
     EVE_POINT_SIZE((arc_radius_inner - 20) * 16);
-    // Draw the inner circle
     EVE_VERTEX2F(centre_x * PIX_PRECISION, centre_y * PIX_PRECISION);
 
     // Add a rotary tracker at the centre of the gauge
     EVE_CMD_TRACK(centre_x, centre_y, 1, 1, arc_touch_tag);
 
-    // Restore Grpahics contexg
     EVE_RESTORE_CONTEXT();
 }
 
 /**
- * @brief Render a vertically scrolling number readout using the supplied
- *        font, moving upwards for increasing values and downwards for
- *        decreasing values.
- *
- * @param font Pointer to the font asset properties structure.
+ * @brief Update the two temperature readout vertices without regenerating the display list.
+ * @param font Font asset properties.
+ * @note Even and odd values retain their respective macro registers.
+ */
+static void update_readout_macros(const EVE_ASSET_PROPS *font)
+{
+    const int32_t spacing = font->Height + readout_gap;
+
+    // Calculate the offset relative to the active numerical pair
+    const int32_t offset = readout_position -
+        ((readout_rendered_value - temperature_min) * spacing);
+
+    const int32_t x = centre_x - font->Width;
+    const int32_t y = centre_y - (font->Height / 2);
+
+    // Assign even temperatures to MACRO_0 and odd temperatures to MACRO_1,
+    // ensuring a temperature shared by consecutive readout pairs retains
+    // its macro assignment when the display list is regenerated
+    const uint32_t current_reg = (readout_rendered_value & 1) ?
+                                 EVE_REG_MACRO_1 : EVE_REG_MACRO_0;
+
+    const uint32_t next_reg = (readout_rendered_value & 1) ?
+                              EVE_REG_MACRO_0 : EVE_REG_MACRO_1;
+
+    // Update the lower temperature's macro register with a VERTEX2F instruction,
+    // applying the current vertical scroll offset
+    EVE_LIB_MemWrite32(current_reg,
+                      EVE_ENC_VERTEX2F((x * PIX_PRECISION), (y - offset) * PIX_PRECISION));
+
+    // Update the higher temperature's macro register with a VERTEX2F instruction,
+    // positioning it one numerical spacing below the lower temperature
+    EVE_LIB_MemWrite32(next_reg,
+                      EVE_ENC_VERTEX2F((x * PIX_PRECISION), (y + spacing - offset) * PIX_PRECISION));
+}
+
+/**
+ * @brief Draw a horizontally centred numerical value using a macro-defined position.
+ * @param font Legacy font asset properties, including character width metrics.
+ * @param value Numerical value in the range 0 to 99.
+ * @param macro Macro register index (0 or 1).
+ * @note Supports legacy EVE font conversions with ASCII-indexed character
+ *       widths and bitmap cells.
+ */
+static void add_readout_number(const EVE_ASSET_PROPS *font,
+                               int value, uint8_t macro)
+{
+    // Access the ASCII-indexed character widths stored in the first
+    // 128 bytes of the converted legacy font data, avoiding the need
+    // to read font metrics back from EVE
+    const uint8_t *widths = font->Array_Ptr;
+
+    // Convert the units and tens digits to ASCII codes for indexing
+    // the legacy font metrics width table and selecting the bitmap cells
+    const uint8_t units = '0' + (value % 10);
+    const uint8_t tens = '0' + (value / 10);
+
+    // Calculate the combined character width in pixels for horizontal centring
+    uint16_t width = widths[units];
+
+    // Include the tens digit width only for double-digit values, avoiding leading zeros
+    if (value >= 10)
+        width += widths[tens];
+
+    // Centre the number within the readout area
+    int32_t x = ((font->Width * 2) - width) / 2;
+
+    // Draw the tens digit for double-digit temperatures
+    if (value >= 10)
+    {
+        // Apply the horizontal offset using the bitmap transform
+        EVE_BITMAP_TRANSFORM_C(-x * BITMAP_TRANSFORM_PRECISION);
+
+        // Select the tens digit and draw at the macro-defined position
+        EVE_CELL(tens);
+        EVE_MACRO(macro);
+
+        // Advance the horizontal offset by the tens digit width
+        x += widths[tens];
+    }
+
+    // Position the units digit, maintaining horizontal centring
+    EVE_BITMAP_TRANSFORM_C(-x * BITMAP_TRANSFORM_PRECISION);
+
+    // Select the units digit and draw using the same scrolling position
+    EVE_CELL(units);
+    EVE_MACRO(macro);
+}
+
+/**
+ * @brief Add two centred, macro-positioned numbers clipped to the readout area.
+ * @param font Font asset properties.
+ * @note The active pair remains valid at both endpoints of the scroll interval.
  */
 static void add_temperature_readout(const EVE_ASSET_PROPS *font)
 {
-    // Calculate the readout dimensions and scrolling interval
     const uint16_t width = font->Width * 2;
     const uint16_t height = font->Height;
-    const int32_t spacing = height + readout_gap;
 
-    // Calculate the lower numerical value and scrolling offset
-    const int value = temperature_min + (readout_position / spacing);
-    const int32_t offset = readout_position % spacing;
+    // Use the numerical pair selected for the display list
+    const int value = readout_rendered_value;
 
-    // Calculate the vertical positions of the two consecutive numbers
-    const int16_t current_y = (int32_t)centre_y - offset;
-    const int16_t next_y = current_y + spacing;
+    // Select macro registers based on numerical parity
+    const uint8_t current_macro = value & 1;
+    const uint8_t next_macro = current_macro ^ 1u;
 
-    // Save graphics context
     EVE_SAVE_CONTEXT();
 
     // Restrict rendering to the readout area
-    EVE_SCISSOR_XY(centre_x - (width / 2), centre_y - (height / 2));
+    EVE_SCISSOR_XY(centre_x - (width / 2),
+                   centre_y - (height / 2));
+
     EVE_SCISSOR_SIZE(width, height);
 
+    // Reset the bitmap transform before drawing the font
+    EVE_CMD_LOADIDENTITY();
+    EVE_CMD_SETMATRIX();
+
+    // Select the custom font
+    EVE_BITMAP_HANDLE(font->Handle);
+
+    EVE_BITMAP_SIZE(EVE_FILTER_NEAREST,
+                    EVE_WRAP_BORDER, EVE_WRAP_BORDER,
+                    width, height);
+
+    EVE_BEGIN(EVE_BEGIN_BITMAPS);
+
     // Draw the lower numerical value
-    EVE_CMD_NUMBER(centre_x, current_y, font->Handle, EVE_OPT_CENTER, value);
+    add_readout_number(font, value, current_macro);
 
-    // Draw the higher numerical value whilst scrolling
-    if (offset)
-    {
-        EVE_CMD_NUMBER(centre_x, next_y, font->Handle, EVE_OPT_CENTER, value + 1);
-    }
+    // Draw the higher numerical value
+    if (value < temperature_max)
+        add_readout_number(font, value + 1, next_macro);
 
-    // Restore graphics context
+    EVE_END();
+
     EVE_RESTORE_CONTEXT();
 }
 
@@ -1146,7 +1603,7 @@ static bool generate_static_screen_contents(uint32_t ram_g_start)
     EVE_CLEAR_TAG(background_tag);
     EVE_CLEAR(1, 1, 1);
 
-    // Configure daytona font
+    // Configure the font
     EVE_BITMAP_HANDLE(custom_font_asset.Handle);
     EVE_BITMAP_SOURCE(custom_font_asset.Source);
     EVE_BITMAP_LAYOUT(custom_font_asset.Format, custom_font_asset.Stride,
@@ -1161,32 +1618,32 @@ static bool generate_static_screen_contents(uint32_t ram_g_start)
     // Background gradient
     EVE_CMD_GRADIENT(0, 0, 0x000000, EVE_DISP_WIDTH, EVE_DISP_HEIGHT, 0x0006FF);
 
-    // Draw shadow for temperature readout
-    EVE_COLOR_RGB(0, 0, 0); // black
-    EVE_COLOR_A(100); // semi alpha
-    // Use a point
+    // Draw a shadow behind the readout
+    EVE_COLOR_RGB(0, 0, 0);
+    EVE_COLOR_A(100);
     EVE_BEGIN(EVE_BEGIN_POINTS);
-    // Set size
     EVE_POINT_SIZE((arc_radius_inner / 2) * 16);
-    // Draw point
     EVE_VERTEX2F(centre_x * PIX_PRECISION, centre_y * PIX_PRECISION);
-    // End drawing
     EVE_END();
 
-    // Add a touch tracker to the arc gauge
+    // Add a touch tracker for the arc gauge
     add_arc_tracker();
 
     // Add labels
-
-    // Set colour and alpha
-    EVE_COLOR_RGB(255, 255, 255); // White
-    EVE_COLOR_A(255); 
+    // Set the label colour and opacity
+    EVE_COLOR_RGB(255, 255, 255);
+    EVE_COLOR_A(255);
 
     // Add main label
     EVE_CMD_TEXT(centre_x, (centre_y + ((arc_radius_inner*3)/4)), 29, EVE_OPT_CENTER, "Temperature (C)");
 
     // Add informational label
     EVE_CMD_TEXT(centre_x, (centre_y + arc_radius_inner), 27, EVE_OPT_CENTERX, "Push button to set temperature");
+
+    // Add set point label
+    EVE_CMD_TEXT(centre_x - ((arc_radius_inner * 4) / 10) - 1,
+                centre_y + ((arc_radius_inner * 4) / 3),
+                27, EVE_OPT_CENTERY, "Set point (C):");
 
     // Complete the co-processor list without displaying it
     EVE_LIB_EndCoProList();
@@ -1195,8 +1652,10 @@ static bool generate_static_screen_contents(uint32_t ram_g_start)
     // Determine the generated display list size
     const uint32_t size = EVE_LIB_MemRead32(EVE_REG_CMD_DL);
 
-    // Ensure sufficient RAM_G is available
-    if (!size || size > 8192u ||
+    // Validate the display list size and ensure sufficient RAM_G is available
+    if (!size || (size & 3u) ||
+        size > EVE_RAM_DL_SIZE ||
+        static_screen_location >= ram_g_size ||
         size > (ram_g_size - static_screen_location))
     {
         EVE_DEBUG_ERROR("[%lu ms] ERROR: Invalid static screen allocation.\n", GET_TIME());
@@ -1217,21 +1676,29 @@ static bool generate_static_screen_contents(uint32_t ram_g_start)
                      (unsigned long)(static_screen_location + static_screen_size),
                      (unsigned long)static_screen_size);
 
-    EVE_DEBUG_PRINTF("[%lu ms] Done.\n", GET_TIME());
-
     return true;
 }
 
 /**
- * @brief Generate and render the display list, including the set temperature
- *        indicator, current temperature fill and scrolling temperature readout.
+ * @brief Load the display assets, generate the static screen content,
+ *        configure EVE interrupts, process pending interrupts and user
+ *        inputs, handle serial communication, check the set temperature
+ *        timeout, update animations and render the display when required.
  */
 static void render_screen_update(void)
 {
+    // Select the lower of the two consecutive temperatures required
+    // for the scrolling readout
+    readout_rendered_value =
+        get_readout_lower_temperature(&custom_font_asset);
+
+    // Update the macro-defined vertex positions before generating the
+    // new display list. Consistent macro assignments for even and odd
+    // temperatures help maintain continuity during transitions
+    update_readout_macros(&custom_font_asset);
 
     // Begin a new co-processor list
     EVE_LIB_BeginCoProList();
-    // Begin a display list
     EVE_CMD_DLSTART();
 
     // Append the previously generated static screen components
@@ -1255,7 +1722,7 @@ static void render_screen_update(void)
     // Set the readout opacity
     EVE_COLOR_A(255);
 
-    // Set the readout colour based on the button state
+    // Select the readout colour from the button state or arc gradient
     if (button_pressed)
     {
         // Override the readout colour whilst the button is pressed
@@ -1272,7 +1739,7 @@ static void render_screen_update(void)
         // Resume the co-processor write transaction
         EVE_LIB_BeginCoProList();
 
-        // Convert the sampled RGB565 colour to RGB888
+        // Expand RGB565 channels to 8-bit values
         const uint8_t r = (arc_colour >> 8) & 0xF8u;
         const uint8_t g = (arc_colour >> 3) & 0xFCu;
         const uint8_t b = (arc_colour << 3) & 0xF8u;
@@ -1289,27 +1756,42 @@ static void render_screen_update(void)
     // Render the scrolling temperature readout
     add_temperature_readout(&custom_font_asset);
 
+    // Render the confirmed temperature set point
+    EVE_COLOR_RGB(255, 255, 255);
+    EVE_CMD_NUMBER(centre_x + ((arc_radius_inner * 4) / 10) + 1,
+                centre_y + ((arc_radius_inner * 4) / 3),
+                27, EVE_OPT_RIGHTX | EVE_OPT_CENTERY,
+                temperature_confirmed);
+
     // Finish the display list
     EVE_DISPLAY();
     // Swap onto the screen to make it visible
     EVE_CMD_SWAP();
-    // Finish the list of commands
     EVE_LIB_EndCoProList();
     // Await for the commands to be executed
     EVE_LIB_AwaitCoProEmpty();
 
-    EVE_DEBUG_PRINTF("[%lu ms] Screen Rendered.\n", GET_TIME());
-        
+    // A full render also updates the readout
+    readout_render = false;
+
+    EVE_DEBUG_PRINTF("[%lu ms] Screen rendered.\n", GET_TIME());
+
 }
 
 /* Example application */
 
 /**
- * @brief Generate the static screen components, process user inputs,
- *        update animations and render the display when required.
+ * @brief Load the display assets, generate the static screen content,
+ *        process user inputs, handle serial communication, check the
+ *        set temperature timeout, update animations and render the
+ *        display when required.
  */
 static void eve_display(void)
 {
+    // Load the display assets and allocate the static screen location
+    EVE_DEBUG_PRINTF("[%lu ms] Loading example assets into RAM_G...\n", GET_TIME());
+    static_screen_location = eve_load_assets(0);
+
     // Generate and store the static screen components in RAM_G
     if (!generate_static_screen_contents(static_screen_location))
         return;
@@ -1322,31 +1804,85 @@ static void eve_display(void)
     readout_position = (temperature_current - temperature_min) *
                        (custom_font_asset.Height + readout_gap);
 
+    EVE_DEBUG_PRINTF("[%lu ms] Graphical state initialised: Temperature: %d, arc fill: %u, readout position: %ld.\n",
+                     GET_TIME(),
+                     temperature_current,
+                     (unsigned int)arc_fill,
+                     (long)readout_position);
+
+    // Initial screen render
+    EVE_DEBUG_PRINTF("[%lu ms] Initial application screen render...\n", GET_TIME());
+    render_screen_update();
+
+    // Configure and enable EVE interrupts
+    eve_interrupt_init();
+
+    // Initialise frame synchronisation for macro-based readout updates
+    uint32_t last_frame = EVE_LIB_MemRead32(EVE_REG_FRAMES);
+    uint32_t last_frame_poll = platform_get_time();
+
     do
     {
-        // Check for touches on the screen
-        check_touch_input();
+        // Process pending EVE interrupts
+        process_eve_interrupts();
 
-        // Read rotary encoder and button inputs and transmit
-        // the set temperature when confirmed via button release
+        // Read rotary encoder and button inputs and queue the set
+        // temperature for transmission when confirmed via button release
         if (check_encoder_button_input())
-            send_set_temperature();
+            send_confirmed_temperature();
 
+        // Process serial communication events from Core 1
+        process_serial_events();
 
-        // Update the arc fill animation
+        // Check for an unconfirmed set temperature timeout
+        check_set_temperature_timeout();
+
+        // Advance the arc fill animation, requesting a full render if required
         animate_arc_fill();
 
-        // Update the temperature readout and synchronise with the arc fill
-        update_temperature_readout(&custom_font_asset);
-
-        // Check if we need to render a screen update
+        // Advance the readout when a full screen render is already required,
+        // utilising the frame synchronisation provided by CMD_SWAP
         if (screen_render)
         {
-            // Clear the screen update flag
-            screen_render = false;
+            update_temperature_readout(&custom_font_asset);
+        }
+        // Macro register writes do not provide frame synchronisation.
+        // Limit standalone readout updates to the display frame rate
+        // to prevent the scrolling animation from running too quickly
+        else if (readout_animation_active(&custom_font_asset))
+        {
+            const uint32_t now = platform_get_time();
 
-            // Generate and render the display list
+            // Limit frame counter polling to minimise SPI transactions
+            if ((now - last_frame_poll) >= frame_poll_interval_ms)
+            {
+                last_frame_poll = now;
+
+                const uint32_t frame = EVE_LIB_MemRead32(EVE_REG_FRAMES);
+
+                // Advance the scrolling animation only when a new frame is detected
+                if (frame != last_frame)
+                {
+                    last_frame = frame;
+
+                    update_temperature_readout(&custom_font_asset);
+                }
+            }
+        }
+
+        // Regenerate the display list when a full screen update is required
+        if (screen_render)
+        {
+            screen_render = false;
             render_screen_update();
+        }
+        // Otherwise, update the scrolling readout using the macro registers
+        else if (readout_render)
+        {
+            readout_render = false;
+            update_readout_macros(&custom_font_asset);
+
+            EVE_DEBUG_PRINTF("[%lu ms] Scrolling readout vertices updated.\n", GET_TIME());
         }
 
     } while (LOOP);
@@ -1354,7 +1890,7 @@ static void eve_display(void)
 
 /**
  * @brief Initialise and calibrate the display, configure the IDM2040-21R
- *        inputs and serial, load the example assets and start the display loop.
+ *        inputs and Core 1 serial interfaces, and start the application.
  */
 void eve_example(void)
 {
@@ -1374,10 +1910,6 @@ void eve_example(void)
         return;
     }
 
-    // Load the display assets and allocate the static screen location
-    EVE_DEBUG_PRINTF("[%lu ms] Loading example assets into RAM_G...\n", GET_TIME());
-    static_screen_location = eve_load_assets(0);
-
     // Initialise the rotary encoder and push-button
     EVE_DEBUG_PRINTF("[%lu ms] Initialising IDM2040-21R inputs...\n", GET_TIME());
     if (!idm2040_21r_input_init())
@@ -1386,15 +1918,15 @@ void eve_example(void)
         return;
     }
 
-    // Initialise the UART and RS485 serial interfaces
-    EVE_DEBUG_PRINTF("[%lu ms] Initialising IDM2040-21R serial interfaces...\n", GET_TIME());
-    if (!idm2040_21r_serial_init(uart_baud, rs485_baud))
+    // Launch Core 1 and initialise the UART and RS485 serial interfaces
+    EVE_DEBUG_PRINTF("[%lu ms] Initialising IDM2040-21R serial interfaces on Core 1...\n", GET_TIME());
+    if (!idm2040_21r_serial_async_init(uart_baud, rs485_baud))
     {
         EVE_DEBUG_ERROR("ERROR: IDM2040-21R serial initialisation failed.\n");
         return;
     }
 
-    // Start example code
+    // Start the application loop
     EVE_DEBUG_PRINTF("[%lu ms] Starting demo:\n", GET_TIME());
     eve_display();
 }

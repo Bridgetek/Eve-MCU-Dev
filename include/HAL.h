@@ -383,6 +383,8 @@ typedef uint8_t EVE_SPI_CHANNELS_T;
  * @details Changes the EVE SPI interface width and then configures the
  *      MCU peripheral to use the corresponding interface mode. No EVE
  *      transactions are performed between these operations.
+ *      No SPI transaction is performed if the requested mode
+ *      is already configured.
  * @param mode - SPI mode:
  *                  0 - 1bit (Default Single mode)
  *                  1 - 2bits (Dual mode)
@@ -390,14 +392,23 @@ typedef uint8_t EVE_SPI_CHANNELS_T;
  * @returns 0 if successful, -1 if failed.
  */
 int HAL_SetSPIMode(uint8_t mode);
+
+/**
+ * @brief Wait for EVE to become responsive.
+ * @details Polls REG_ID following a host command to verify that EVE
+ *      is responsive before restoring Quad SPI mode.
+ * @return 0 for success or -1 if EVE does not respond.
+ */
+int HAL_WaitForReady(void);
 #endif // defined(EVE_QSPI_ENABLE)
 
 /**
  * @brief Test interrupt input line
  * @details This function reads the EVE INT# input using the MCU or platform
  *      layer. The EVE INT# signal is active low.
- * @returns Zero when INT# is asserted (logic low), non-zero when INT# is
- *      deasserted (logic high).
+ * @returns 0 when INT# is asserted (logic low),
+ *          >0 when INT# is deasserted (logic high),
+ *          or -1 if reading the interrupt line is unsupported.
  */
 int HAL_Int(void);
 

@@ -59,14 +59,14 @@ void sound_enable(void)
 	regGpioDir = EVE_LIB_MemRead8(EVE_REG_GPIO_DIR);
 	// Set bit 1 of GPIO_DIR register  to output (GPIO1)
 	regGpioDir = regGpioDir | 0x02;
-	// Enable GPIO2 as an output
+	// Enable GPIO1 as an output
 	EVE_LIB_MemWrite8(EVE_REG_GPIO_DIR, regGpioDir);
  
 	// Read REG_GPIO
 	regGpio = EVE_LIB_MemRead8(EVE_REG_GPIO);
 	// Set bit 1 of GPIO register (GPIO1) high
 	regGpio = regGpio | 0x02;
-	// Enable the GPIO2 signal to the Audio Driver
+	// Enable the GPIO1 signal to the Audio Driver
 	EVE_LIB_MemWrite8(EVE_REG_GPIO, regGpio);
  
 	// Turn synthesizer volume up

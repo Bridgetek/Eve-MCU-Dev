@@ -278,10 +278,10 @@ uint16_t EVE_LIB_GetDlProfile(void);
 /**
  * @brief Test interrupt input line
  * @details This function will check the interrupt input INT# from
- *      the EVE device.
- *      This function can be called at any time.
- * @returns zero if there is no interrupt; >0 if the EVE device is
- *      asserting an interrupt; or -1 if the MCU or Platform does not support reading the interrupt line.
+ *      the EVE device. This function can be called at any time.
+ * @returns 0 when INT# is asserted (logic low),
+ *          >0 when INT# is deasserted (logic high),
+ *          or -1 if the MCU or Platform does not support reading the interrupt line.
  */
 int EVE_LIB_Int(void);
 
@@ -450,6 +450,21 @@ void EVE_LIB_BitmapTransform( int32_t x0, int32_t y0, int32_t x1, int32_t y1, in
 void EVE_LIB_GetImage(uint32_t *addr, uint32_t *fmt, uint32_t *width, uint32_t *height, uint32_t *palette);
 #endif // !IS_EVE_API(1, 2, 3)
 
+/**
+ * @brief Write an EVE host command.
+ * @details Sends a host command and its associated parameter.
+ *      When QSPI is enabled, the interface is automatically switched
+ *      to single SPI and restored to Quad SPI when appropriate.
+ *      Single SPI mode is retained during low-power states.
+ * @note Device reinitialisation following a reset or power-down
+ *      command is the responsibility of the application.
+ * @note This function cannot be used within a co-processor list.
+ * @param cmd Host command opcode.
+ * @param param Host command parameter.
+ * @return 0 for success or -1 for SPI mode or wake-up failure.
+ */
+int EVE_LIB_HostCmdWrite(uint8_t cmd, uint8_t param);
+
 #if IS_EVE_API(5)
 /**
  * @brief EVE API: Read a register.
@@ -491,10 +506,11 @@ uint8_t EVE_LIB_MemRead8(uint32_t address);
 #endif // IS_EVE_API(1, 2, 3, 4)
 //@}
 
-//##################################################################################################
-
-// Display List encodings.
-// Common to all generations.
+/* =========================================================================
+ * DISPLAY LIST COMMANDS
+ * =========================================================================
+ * Common and generation-specific display list command declarations.
+ * ========================================================================= */
 
 void EVE_CMD(uint32_t c);
 // Graphics instructions
@@ -567,8 +583,11 @@ void EVE_PALETTE_SOURCE_H(uint8_t addr);
 void EVE_REGION(uint8_t y, uint8_t h, uint16_t dest);
 #endif // IS_EVE_API(5)
 
-// Co-Processor Widgets.
-// Common to all generations.
+/* =========================================================================
+ * CO-PROCESSOR COMMANDS
+ * =========================================================================
+ * Common and generation-specific co-processor command declarations.
+ * ========================================================================= */
 
 void EVE_CMD_KEYS(int16_t x, int16_t y, int16_t w, int16_t h, int16_t font, uint16_t options, const char* string);
 void EVE_CMD_NUMBER(int16_t x, int16_t y, int16_t font, uint16_t options, int32_t n);

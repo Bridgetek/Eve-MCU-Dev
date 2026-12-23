@@ -77,6 +77,55 @@
 /* EVE COMMANDS */
 
 /* =========================================================================
+ * HOST COMMAND OPCODES
+ * ========================================================================= */
+#define EVE_HOST_ACTIVE                 0x00u
+
+#if IS_EVE_API(1, 2, 3, 4)
+#define EVE_HOST_STANDBY                0x41u
+#define EVE_HOST_SLEEP                  0x42u
+#define EVE_HOST_CLKEXT                 0x44u
+#define EVE_HOST_RESET                  0x68u
+#endif
+
+#if IS_EVE_API(1)
+#define EVE_HOST_PWRDOWN                0x50u
+#define EVE_HOST_CLK36M                 0x61u
+#define EVE_HOST_CLK48M                 0x62u
+#define EVE_HOST_CORERST                EVE_HOST_RESET
+#endif
+
+#if IS_EVE_API(2, 3)
+#define EVE_HOST_CLKINT                 0x48u
+#endif
+
+#if IS_EVE_API(2, 3, 4)
+#define EVE_HOST_PWRDOWN                0x43u
+#define EVE_HOST_CLKSEL                 0x61u
+#define EVE_HOST_RST_PULSE              EVE_HOST_RESET
+#define EVE_HOST_PINDRIVE               0x70u
+#define EVE_HOST_PIN_PD_STATE           0x71u
+#endif
+
+#if IS_EVE_API(2) && (EVE_SUB_API == 1)
+#define EVE_HOST_PD_ROMS                0x49u
+#endif
+
+#if IS_EVE_API(5)
+#define EVE_HOST_STANDBY                0xe0u
+#define EVE_HOST_SLEEP                  0xe1u
+#define EVE_HOST_POWERDOWN              0xe2u
+#define EVE_HOST_SETPLLSP1              0xe4u
+#define EVE_HOST_SETSYSCLKDIV           0xe6u
+#define EVE_HOST_RESET_PULSE            0xe7u
+#define EVE_HOST_SETBOOTCFG             0xe8u
+#define EVE_HOST_BOOTCFGEN              0xe9u
+#define EVE_HOST_SETDDRTYPE             0xebu
+#define EVE_HOST_PWRDOWN                EVE_HOST_POWERDOWN
+#define EVE_HOST_RESET                  EVE_HOST_RESET_PULSE
+#endif
+
+/* =========================================================================
  * Sentinel for a register / constant absent on a given generation.
  * For CMD opcodes, guard usage sites with IS_EVE_API rather than relying
  * on this value. 0ul is a DISPLAY() command.
@@ -99,7 +148,6 @@
 /* =========================================================================
  * DISPLAY LIST ENCODING MACROS - COMMON TO ALL FIVE GENERATIONS
  * ========================================================================= */
-
 #define EVE_ENC_ALPHA_FUNC(func,ref)        ((0x09ul<<24)|(((func)&0x7ul)<<8)|(((ref)&0xfful)<<0))
 #define EVE_ENC_BEGIN(prim)                 ((0x1ful<<24)|(((prim)&0xful)<<0))
 
@@ -748,8 +796,5 @@
     EVE_FORMAT_L4,EVE_FORMAT_L4,EVE_FORMAT_L4,EVE_FORMAT_L4,EVE_FORMAT_L4, \
     EVE_FORMAT_L4,EVE_FORMAT_L4,EVE_FORMAT_L4,EVE_FORMAT_L4}
 #endif /* IS_EVE_API(1,2,3,4) */
-
-/** Compatibility alias used in some older examples. */
-#define FTPOINTS  EVE_BEGIN_POINTS
 
 #endif /* _EVE_COMMANDS_H */

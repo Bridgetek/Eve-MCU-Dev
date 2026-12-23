@@ -66,6 +66,13 @@
 #undef EVE_CUSTOM_TOUCH
 #endif
 
+#if IS_EVE_API(2, 3, 4)
+// Optional parallel RGB output colour depth.
+// Define EVE_DISP_OUTBITS as EVE_OUTBITS_RGB666 or EVE_OUTBITS_RGB888.
+// Leave undefined to retain the device-specific hardware default.
+#undef EVE_DISP_OUTBITS
+#endif
+
 // Disable optional LCD panel driver initialisation
 #undef EVE_LCD_INIT
 

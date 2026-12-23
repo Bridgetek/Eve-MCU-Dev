@@ -93,7 +93,9 @@ static void draw_char_font(int16_t x, int16_t y, uint16_t furmans, int16_t width
     int16_t charheight = fontheights[font];
 
     height = CIRC_X(charheight, furmans);
-    if (height < 0) height = -height;
+    // Skip numbers that are too compressed to be rendered
+    if (height < 2)
+        return;
 
     EVE_CMD_LOADIDENTITY();
     EVE_CMD_SCALE(0x10000, (0x10000 * height) / charheight);
@@ -239,7 +241,12 @@ void sub_depth(int32_t x, int32_t y, uint16_t width, uint16_t height, uint16_t o
             if ((offset % (SUB_UNITS_SCALE * 10)) < SUB_UNITS_SCALE)
             {
                 EVE_STENCIL_FUNC(EVE_TEST_GEQUAL, 1, 255);
-                draw_char_font(x + width, dy, fur, width / 2, offset / SUB_UNITS_SCALE);
+                // Only render numbers within the visible viewing angle
+                if (fur > 0)
+                {
+                    draw_char_font(x + width, dy, fur,
+                                   width / 2, offset / SUB_UNITS_SCALE);
+                }
                 EVE_BEGIN(EVE_BEGIN_LINES);
                 reference_width = CIRC_X(reference_bold, fur);
                 if (reference_width < 0) reference_width = -reference_width;

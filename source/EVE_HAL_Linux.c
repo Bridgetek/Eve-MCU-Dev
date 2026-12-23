@@ -98,6 +98,11 @@ static uint16_t readCmdPointer = 0;
 static uint16_t profileCmdPointer = 0x0000;
 #endif
 
+// Track the current SPI mode when QSPI is enabled (-1 indicates unknown).
+#if defined(EVE_QSPI_ENABLE)
+static int spiMode = -1;
+#endif
+
 /* EVE HAL Library functions */
 
 // Initialise EVE HAL Layer.
@@ -138,24 +143,24 @@ int HAL_EVE_Init(void)
     // Clock selection and clock rate selection will put EVE to sleep and so 
     // must be before the Active command.
     // For example:
-    HAL_HostCmdWrite(0x62, 0x00); // 0x64 = HostCMD_CLK48M
-    HAL_HostCmdWrite(0x44, 0x00); // 0x44 = HostCMD_CLKEXT
+    HAL_HostCmdWrite(EVE_HOST_CLK48M, 0x00);
+    HAL_HostCmdWrite(EVE_HOST_CLKEXT, 0x00);
 #endif
 
 #if IS_EVE_API(3, 4)
     // Can optionally set to 72MHz system clock here.
     // Can also adjust EVE_REG_FREQUENCY after the host commands are finished.
-    HAL_HostCmdWrite(0x61, 0x46); // 0x61 = HostCMD_CLKSEL (0x46 = 72MHz)
-    HAL_HostCmdWrite(0x44, 0x00); // 0x44 = HostCMD_CLKEXT
+    HAL_HostCmdWrite(EVE_HOST_CLKSEL, 0x46); // (0x46) = 72MHz
+    HAL_HostCmdWrite(EVE_HOST_CLKEXT, 0x00);
 #endif
 
 #if IS_EVE_API(2, 3, 4)
-    HAL_HostCmdWrite(0x68, 0x00); // Reset
+    HAL_HostCmdWrite(EVE_HOST_RST_PULSE, 0x00);
 #endif
 
 #if IS_EVE_API(1, 2, 3, 4)
     // Set active.
-    HAL_HostCmdWrite(0, 0x00);
+    HAL_HostCmdWrite(EVE_HOST_ACTIVE, 0x00);
 
     // Read REG_ID register (0x302000) until reads 0x7C.
     EVE_DEBUG_PRINTF("[Waiting for REG_ID...]\n");
@@ -199,21 +204,21 @@ int HAL_EVE_Init(void)
         Platform_Delay_20ms();
 
         // Set System PLL NS = 15 for 576MHz.
-        HAL_HostCmdWrite(0xFF, 0xE4, 0x0F, 0x00, 0x00);
+        HAL_HostCmdWrite(0xFF, EVE_HOST_SETPLLSP1, 0x0F, 0x00, 0x00);
         // Set System clock divider to 0x17 for 72MHz.
-        HAL_HostCmdWrite(0xFF, 0xE6, 0x17, 0x00, 0x00);
+        HAL_HostCmdWrite(0xFF, EVE_HOST_SETSYSCLKDIV, 0x17, 0x00, 0x00);
         // Set bypass BOOT_BYPASS_OTP, DDRTYPT_BYPASS_OTP and set BootCfgEn.
-        HAL_HostCmdWrite(0xFF, 0xE9, 0xe1, 0x00, 0x00);
+        HAL_HostCmdWrite(0xFF, EVE_HOST_BOOTCFGEN, 0xe1, 0x00, 0x00);
         // Set DDR Type - 1333, DDR3L, 4096.
-        HAL_HostCmdWrite(0xFF, 0xEB, 0x08, 0x00, 0x00);
+        HAL_HostCmdWrite(0xFF, EVE_HOST_SETDDRTYPE, 0x08, 0x00, 0x00);
         // Set DDR, JT, AUD and WD in Boot Control.
-        HAL_HostCmdWrite(0xFF, 0xE8, 0xf0, 0x00, 0x00);
+        HAL_HostCmdWrite(0xFF, EVE_HOST_SETBOOTCFG, 0xf0, 0x00, 0x00);
         // Clear BootCfgEn.
-        HAL_HostCmdWrite(0xFF, 0xE9, 0xc0, 0x00, 0x00);
+        HAL_HostCmdWrite(0xFF, EVE_HOST_BOOTCFGEN, 0xc0, 0x00, 0x00);
         // Perform a reset pulse.
-        HAL_HostCmdWrite(0xFF, 0xE7, 0x00, 0x00, 0x00) ; 
+        HAL_HostCmdWrite(0xFF, EVE_HOST_RESET_PULSE, 0x00, 0x00, 0x00);
         // Set ACTIVE.
-        HAL_HostCmdWrite(0x00, 0x00, 0x00, 0x00, 0x00) ; 
+        HAL_HostCmdWrite(0x00, EVE_HOST_ACTIVE, 0x00, 0x00, 0x00);
 
         // Delay ~100 mS.
         for (i = 0; i < 5; i++)
@@ -280,8 +285,7 @@ int HAL_EVE_Init(void)
 
 #endif  //IS_EVE_API(5)
 
-    // Perform any additional Platform functions. This is when the SPI interface
-    // could be switched to QuadSPI in the Platform code.
+    // Apply post-boot platform configuration, such as increasing the SPI clock frequency.
     if (Platform_Setup() != 0)
     {
         EVE_DEBUG_ERROR("Platform_Setup() Failed.\n");
@@ -289,12 +293,16 @@ int HAL_EVE_Init(void)
     }
 
 #if defined(EVE_QSPI_ENABLE)
+    // EVE and the platform interface are initially in single SPI mode.
+    spiMode = EVE_SPI_SINGLE_CHANNEL;
+
+    // Switch both EVE and the platform interface to Quad SPI.
     if (HAL_SetSPIMode(EVE_SPI_QUAD_CHANNEL) != 0)
     {
         EVE_DEBUG_ERROR("Unable to enable Quad SPI.\n");
         return -1;
     }
-#endif
+#endif // defined(EVE_QSPI_ENABLE
 
 #if defined(EVE_USE_INTERRUPT_METHOD)
     // Enable only the INT_CMDEMPTY interrupt. Other interrupt sources
@@ -1071,34 +1079,64 @@ uint16_t HAL_CheckCmdFreeSpace(void)
 #if defined(EVE_QSPI_ENABLE)
 int HAL_SetSPIMode(uint8_t mode)
 {
-    // check the mode input is valid
+    // Validate the requested SPI mode.
     if ((mode != EVE_SPI_SINGLE_CHANNEL) &&
         (mode != EVE_SPI_DUAL_CHANNEL) &&
         (mode != EVE_SPI_QUAD_CHANNEL))
+        return -1;
+
+    // Ensure the current SPI mode is known.
+    if (spiMode < 0)
+        return -1;
+
+    // No change required if already using the requested mode.
+    if (spiMode == mode)
+        return 0;
+
+#if IS_EVE_API(1)
+    // Quad SPI is not supported on FT80x.
+    return -1;
+#elif IS_EVE_API(2, 3, 4)
+    // Configure the EVE SPI interface width.
+    HAL_MemWrite32(EVE_REG_SPI_WIDTH, ((uint32_t)mode) & 0x03UL);
+#elif IS_EVE_API(5)
+    // Configure the EVE SPI interface width.
+    uint32_t cfg = HAL_MemRead32(EVE_REG_SYS_CFG) & ~(0x3UL << 8);
+    cfg |= ((uint32_t)mode << 8);
+    HAL_MemWrite32(EVE_REG_SYS_CFG, cfg);
+#endif
+
+    // Configure the platform SPI interface.
+    if (Platform_SetSPIMode(mode) != 0)
     {
+        spiMode = -1;
         return -1;
     }
 
-#if IS_EVE_API(1)
-    // QuadSPI is not supported on FT80x
-    (void)mode;
+    // Track the successfully configured SPI mode.
+    spiMode = mode;
+
+    return 0;
+}
+
+int HAL_WaitForReady(void)
+{
+    uint8_t attempts;
+
+    for (attempts = 0; attempts < 5; attempts++)
+    {
+        // Allow EVE to stabilise before verifying register access.
+        Platform_Delay_20ms();
+
+#if IS_EVE_API(1, 2, 3, 4)
+        if (HAL_MemRead8(EVE_REG_ID) == 0x7cu)
+#else
+        if (HAL_MemRead32(EVE_REG_ID) == 0x7cu)
+#endif
+            return 0;
+    }
+
     return -1;
-#elif IS_EVE_API(2, 3, 4) // IS_EVE_API(1)
-    // Turn on EVE quad-SPI for FT81x and BT81x devices.
-    // Write EVE_REG_SPI_WIDTH and mask SPI_WIDTH.
-    HAL_MemWrite32(EVE_REG_SPI_WIDTH, ((uint32_t)mode) & 0x03UL);
-#elif IS_EVE_API(5) // IS_EVE_API(2, 3, 4)
-    // Turn on EVE quad-SPI for FT82x devices.
-    // Read REG_SYS_CFG and mask SPI_WIDTH.
-    uint32_t cfg;
-    cfg = HAL_MemRead32(EVE_REG_SYS_CFG) & (~(0x3 << 8));
-    cfg = cfg | (((uint32_t)mode) << 8);
-    HAL_MemWrite32(EVE_REG_SYS_CFG, cfg);
-#endif // IS_EVE_API(5)
-    
-    // call the MCU layer SPI mode configuration implementation
-    // and return its result
-    return Platform_SetSPIMode(mode);
 }
 #endif // defined(EVE_QSPI_ENABLE)
 

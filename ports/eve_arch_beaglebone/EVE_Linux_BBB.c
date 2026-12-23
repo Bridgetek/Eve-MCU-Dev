@@ -276,13 +276,16 @@ void Platform_PDhigh(void)
 int Platform_Int(void)
 {
     FILE *h1;
-    int val;
+    int val = -1;
 
     if ((h1 = fopen(GPIO_int_val, "r")) != NULL)
     {
-        fscanf(h1,"%d",(int *)&val);
+        if (fscanf(h1, "%d", &val) != 1)
+            val = -1;
+
         fclose(h1);
     }
+
     return val;
 }
 

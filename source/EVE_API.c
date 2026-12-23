@@ -84,8 +84,6 @@
 #pragma message ("Warning: Configuration setting QUADSPI_ENABLE deprecated in favour of EVE_QSPI_ENABLE.")
 #endif // defined(QUADSPI_ENABLE)
 
-/* EVE API Library functions */
-
 /* Report the API (and SUB API) for this build. */
 #define STR_HELPER(x) #x
 #define STR(x) STR_HELPER(x)
@@ -94,6 +92,13 @@
 #pragma message ("Compiling for EVE_SUB_API " STR(EVE_SUB_API))
 #endif
 #pragma message ("Display resolution " STR(EVE_DISP_WIDTH) "x" STR(EVE_DISP_HEIGHT))
+
+// Used to keep track of last host command state in QSPI.
+#if defined(EVE_QSPI_ENABLE)
+static uint8_t hostCmdState = EVE_HOST_ACTIVE;
+#endif
+
+/* EVE API Library functions */
 
 // Initialise EVE API
 int EVE_Init(void)
@@ -106,7 +111,12 @@ int EVE_Init(void)
         return -1;
     }
 
-    /* Setup Display Settings for Panel */ 
+#if defined(EVE_QSPI_ENABLE)
+    // Reset the host command state following initialisation.
+    hostCmdState = EVE_HOST_ACTIVE;
+#endif
+
+    /* Setup Display Settings for Panel */
 
 #if IS_EVE_API(1, 2, 3, 4)
     uint8_t regGpio;
@@ -141,6 +151,10 @@ int EVE_Init(void)
     HAL_MemWrite8(EVE_REG_CSPREAD, (uint8_t)EVE_DISP_CSPREAD);
     // Turn on or off Dither
     HAL_MemWrite8(EVE_REG_DITHER, (uint8_t)EVE_DISP_DITHER);
+    // Configure RGB output colour depth
+#if defined(EVE_DISP_OUTBITS)
+    HAL_MemWrite16(EVE_REG_OUTBITS, (uint16_t)EVE_DISP_OUTBITS);
+#endif
     // Turn on or off Adaptive Framerate (BT81x only)
 #if defined(EVE_DISP_ADAPTIVE_FRAMERATE) && defined(EVE_REG_ADAPTIVE_FRAMERATE)
     HAL_MemWrite8(EVE_REG_ADAPTIVE_FRAMERATE, (uint8_t)EVE_DISP_ADAPTIVE_FRAMERATE);
@@ -214,7 +228,7 @@ int EVE_Init(void)
     // turn on LCD backlight
     HAL_MemWrite8(EVE_REG_PWM_DUTY, 0x80);
 
-    /* Setup Audio settings */ 
+    /* Setup Audio settings */
 
     // turn recorded audio volume down
     HAL_MemWrite8(EVE_REG_VOL_PB, EVE_VOL_ZERO);
@@ -301,7 +315,7 @@ int EVE_Init(void)
 
     // Enable the configured LVDS Tx channels
     EVE_CMD_REGWRITE(EVE_REG_LVDSTX_EN, (uint32_t)EVE_DISP_LVDSTX_EN);
-    
+
     // 0: 1 pixel single // 1: 2 pixel single // 2: 2 pixel dual // 3: 4 pixel dual
     EVE_CMD_REGWRITE(EVE_REG_SO_MODE, (uint32_t)EVE_DISP_SO_MODE);
     EVE_CMD_REGWRITE(EVE_REG_SO_SOURCE, EVE_SWAPCHAIN_0);
@@ -323,7 +337,7 @@ int EVE_Init(void)
 
 #endif // IS_EVE_API(5)
 
-    /* Reset All Bitmap Properties */ 
+    /* Reset All Bitmap Properties */
     EVE_LIB_BeginCoProList();
     EVE_CMD_DLSTART();
     EVE_CLEAR_COLOR_RGB(0, 0, 0);
@@ -448,7 +462,7 @@ void EVE_LIB_RecoverCoPro(void)
 #if IS_EVE_API(1,2,3,4)
     // Set REG_CMD_WRITE to zero
     HAL_MemWrite32(EVE_REG_CMD_WRITE, 0);
-     // EVE1-4 retart co-processor engine 
+    // EVE1-4 retart co-processor engine 
     HAL_MemWrite8(EVE_REG_CPURESET, 0);
 #endif  // IS_EVE_API(1, 2, 3, 4)
 
@@ -712,9 +726,9 @@ void EVE_LIB_WriteDataToCMD(const uint8_t* ImgData, uint32_t DataSize)
 
 #if !defined(EVE_USE_CMDB_METHOD)
         uint32_t c;
-        for (c = 0; c < ChunkSize; c+=4)
+        for (c = 0; c < ChunkSize; c += 4)
         {
-            HAL_WriteCmd(*(uint32_t *)(ImgData + c));
+            HAL_WriteCmd(*(uint32_t*)(ImgData + c));
         }
 #else
         HAL_Write(ImgData, ChunkSize);
@@ -778,19 +792,22 @@ uint16_t EVE_LIB_SendString(const char* string)
 
     do
     {
-        val32 |= ((uint32_t)*string << ((CommandSize & 3) << 3));
+        val32 |= ((uint32_t)(uint8_t)*string << ((CommandSize & 3) << 3));
+
+        CommandSize++;
+
         if (*string++ == '\0')
         {
             HAL_WriteCmd(val32);
             break;
         }
-        CommandSize++;
+
         if ((CommandSize & 3) == 0)
         {
             HAL_WriteCmd(val32);
             val32 = 0;
         }
-    } while(1);
+    } while (1);
 
     // Pad string length to a multiple of 4.
     CommandSize = (CommandSize + 3) & (~3);
@@ -889,6 +906,83 @@ void EVE_LIB_GetImage(uint32_t* addr, uint32_t* fmt, uint32_t* width, uint32_t* 
     *palette = EVE_LIB_GetResult(1);
 }
 #endif // !IS_EVE_API(1, 2, 3)
+
+#if !defined(EVE_QSPI_ENABLE)
+// Sends a host command to EVE in single SPI mode.
+int EVE_LIB_HostCmdWrite(uint8_t cmd, uint8_t param)
+{
+    // Send the generation-specific host command.
+#if IS_EVE_API(1, 2, 3, 4)
+    HAL_HostCmdWrite(cmd, param);
+#elif IS_EVE_API(5)
+    if (cmd == EVE_HOST_ACTIVE)
+        HAL_HostCmdWrite(0x00u, cmd, 0x00u, 0x00u, 0x00u);
+    else
+        HAL_HostCmdWrite(0xffu, cmd, param, 0x00u, 0x00u);
+#endif
+    return 0;
+}
+#else // defined(EVE_QSPI_ENABLE)
+// Sends a host command to EVE with automatic SPI mode switching.
+int EVE_LIB_HostCmdWrite(uint8_t cmd, uint8_t param)
+{
+    // Switch to single SPI if required.
+    if (HAL_SetSPIMode(EVE_SPI_SINGLE_CHANNEL) != 0)
+    {
+        EVE_DEBUG_ERROR("Unable to enable Single SPI.\n");
+        return -1;
+    }
+
+    // Send the generation-specific host command.
+#if IS_EVE_API(1, 2, 3, 4)
+    HAL_HostCmdWrite(cmd, param);
+#elif IS_EVE_API(5)
+    if (cmd == EVE_HOST_ACTIVE)
+        HAL_HostCmdWrite(0x00u, cmd, 0x00u, 0x00u, 0x00u);
+    else
+        HAL_HostCmdWrite(0xffu, cmd, param, 0x00u, 0x00u);
+#endif
+
+    // Leave reinitialisation to the application.
+    if (hostCmdState == EVE_HOST_RESET)
+        return 0;
+
+    // Update the host command state.
+    if ((cmd == EVE_HOST_PWRDOWN) || (cmd == EVE_HOST_RESET)
+#if defined(EVE_HOST_CLKEXT)
+        || (cmd == EVE_HOST_CLKEXT)
+#endif
+#if defined(EVE_HOST_CLKINT)
+        || (cmd == EVE_HOST_CLKINT)
+#endif
+       )
+        hostCmdState = EVE_HOST_RESET;
+    else if ((cmd == EVE_HOST_STANDBY) || (cmd == EVE_HOST_SLEEP))
+        hostCmdState = cmd;
+
+    // Retain single SPI until EVE returns to ACTIVE.
+    if ((hostCmdState != EVE_HOST_ACTIVE) && (cmd != EVE_HOST_ACTIVE))
+        return 0;
+
+    // Verify EVE register access before restoring Quad SPI.
+    if (HAL_WaitForReady() != 0)
+    {
+        EVE_DEBUG_ERROR("EVE is not responding.\n");
+        return -1;
+    }
+
+    // Restore Quad SPI mode.
+    if (HAL_SetSPIMode(EVE_SPI_QUAD_CHANNEL) != 0)
+    {
+        EVE_DEBUG_ERROR("Unable to restore Quad SPI.\n");
+        return -1;
+    }
+
+    hostCmdState = EVE_HOST_ACTIVE;
+
+    return 0;
+}
+#endif // !defined(EVE_QSPI_ENABLE)
 
 #if IS_EVE_API(5)
 void EVE_LIB_RegRead(uint32_t addr, uint32_t* value)
@@ -1557,18 +1651,56 @@ void EVE_CMD_MEMCRC(uint32_t ptr, uint32_t num, uint32_t result)
 uint8_t COUNT_ARGS(const char* string)
 {
     uint8_t count = 0;
-    const char* tmp = string;
 
-    while ((tmp = strstr(tmp, "%")))
+    while ((string = strchr(string, '%')) != NULL)
     {
-        if (*(tmp + 1) == '%') {
-            tmp += 2;
+        string++;
+
+        // Skip escaped percentage characters.
+        if (*string == '%')
+        {
+            string++;
+            continue;
         }
-        else {
+
+        // Skip formatting flags.
+        string += strspn(string, "0- +");
+
+        // Check for dynamic field width.
+        if (*string == '*')
+        {
             count++;
-            tmp++;
+            string++;
         }
+        else
+        {
+            string += strspn(string, "0123456789");
+        }
+
+        // Check for precision.
+        if (*string == '.')
+        {
+            string++;
+
+            if (*string == '*')
+            {
+                count++;
+                string++;
+            }
+            else
+            {
+                string += strspn(string, "0123456789");
+            }
+        }
+
+        // Count the conversion argument.
+        if (*string == '\0')
+            break;
+
+        count++;
+        string++;
     }
+
     return count;
 }
 
@@ -1607,7 +1739,7 @@ void EVE_CMD_BUTTON(int16_t x, int16_t y, int16_t w, int16_t h, int16_t font, ui
 
 #if !IS_EVE_API(1, 2)
     // Only check % characters if option OPT_FORMAT is set.
-    num = (options & EVE_OPT_FORMAT) ? (COUNT_ARGS(string)) : (0); 
+    num = (options & EVE_OPT_FORMAT) ? (COUNT_ARGS(string)) : (0);
 #endif // !IS_EVE_API(1, 2)
 
     HAL_WriteCmd(EVE_ENC_CMD_BUTTON);
@@ -2123,7 +2255,7 @@ void EVE_CMD_RENDERTARGET(uint32_t dest, uint16_t fmt, uint16_t w, uint16_t h)
 {
     HAL_WriteCmd(EVE_ENC_CMD_RENDERTARGET);
     HAL_WriteCmd(dest);
-    HAL_WriteCmd((fmt  & 0xffff) | ((uint32_t)w << 16));
+    HAL_WriteCmd((fmt & 0xffff) | ((uint32_t)w << 16));
     HAL_WriteCmd(h & 0xffff);
 }
 

@@ -64,6 +64,8 @@ target_link_libraries(eve_example
         hardware_sync # For non-volatile storage
 	hardware_gpio # For rotary dial and button
         hardware_irq # For serial comms
+        pico_multicore # For aysnc serial comms
+        pico_util # For async serial comms
         )
 
 # Include any port CMake additions for this example:

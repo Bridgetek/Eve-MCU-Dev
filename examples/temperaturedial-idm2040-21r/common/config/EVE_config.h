@@ -153,8 +153,16 @@
  */
 //@{
 #ifndef EVE_COPRO_METHOD
-#define EVE_COPRO_METHOD EVE_COPRO_CMDB_WRITE
+#define EVE_COPRO_METHOD EVE_COPRO_CMD_WRITE
 #endif
 //@}
+
+
+/**
+ * @brief Enable EVE interrupt flag management for touchscreen input
+ *        independently of the library supported EVE_COPRO_INT
+ *        co-processor method.
+ */
+#define EVE_MANAGE_INTERRUPTS
 
 #endif /* _EVE_CONFIG_H */

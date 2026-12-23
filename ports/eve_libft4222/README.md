@@ -39,7 +39,7 @@ The module can be connected to the associated pins of the EVE module using jumpe
 | VCC (5V) | JP4 Pin 1 | 10 | 7 | 5V |
 | GND | JP4 Pin 3 / JP5 Pin 10 | 11/12 | 9/10 | GND |
 
-- (1) The INT# line is not required for operation unless `EVE_COPRO_METHOD` macro is set with `EVE_COPRO_INT` in the configuration for EVE-MCU-Dev.
+- (1) The INT# line is not required for operation unless `EVE_COPRO_METHOD` macro is set with `EVE_COPRO_INT` in the configuration for EVE-MCU-Dev, or the application requires access to the INT# signal.
 
 The adapter also provides a 5V power supply via the 5V pin on the header. Ensure that the computer has sufficient power to supply the EVE module when the backlight is on (and if the audio amplifier is used). If the PC cannot provide sufficient power, a separate power connection to the EVE module could be used, with the grounds of the UMFT4222EV-D and the separate power source common together to EVE. 
 

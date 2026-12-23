@@ -24,6 +24,7 @@ This is version 2.0 of the EVE-MCU-Dev. [Release Notes](RELEASE_NOTES.md).
   - [Device and Panel Selection](#device-and-panel-selection)
     - [Device Selection](#device-selection)
     - [Display Panel Selection](#display-panel-selection)
+    - [Parallel RGB Output Colour Depth](#parallel-rgb-output-colour-depth)
 - [Supported Platforms](#supported-platforms)
 - [Example Code](#example-code)
 - [Module Connections](#module-connections)
@@ -557,7 +558,7 @@ In all cases, the selected module, device and panel settings are resolved in `EV
 
 Where `EVE_MODULE` is selected, it determines the corresponding `EVE_DEVICE` and `EVE_PANEL` and may also enable/disable module-specific features.
 
-Where `EVE_PANEL` is selected, it determines the corresponding `EVE_DISPLAY_RES` and may also enable panel-specific features.
+Where `EVE_PANEL` is selected, it determines the corresponding `EVE_DISPLAY_RES` and may also enable panel-specific features and configure default settings, such as the parallel RGB output colour depth.
 
 `EVE_DISPLAY_RES` is then used to derive the `EVE_DISP_*` timing macro settings used when initialising the EVE display interface.
 
@@ -697,6 +698,41 @@ The display panel settings **must** be correct for the panel in used otherwise i
 
 **The default in the distribution will be a WVGA panel**. This is the panel used in the [IDK-BT817-70A](https://brtchip.com/product/idk-bt817-70a/) modules.
 
+#### Parallel RGB Output Colour Depth
+
+The parallel RGB output colour depth can optionally be configured in `EVE_config.h` or through an external compiler definition using `EVE_DISP_OUTBITS`. Panel-specific RGB output colour depth defaults may be configured in `EVE_settings.h`. These apply whether the panel is selected directly or through a predefined module configuration and may be overridden by explicitly defining `EVE_DISP_OUTBITS`.
+
+If `EVE_DISP_OUTBITS` remains undefined, `REG_OUTBITS` is not written during initialisation and the device-specific hardware default is retained.
+
+The following output formats are defined in `EVE_defs.h`:
+
+| Setting | Colour depth |
+| --- | --- |
+| `EVE_OUTBITS_RGB666` | 18-bit RGB |
+| `EVE_OUTBITS_RGB888` | 24-bit RGB |
+
+For example, to configure RGB666 output:
+
+```c
+#define EVE_DISP_OUTBITS EVE_OUTBITS_RGB666
+```
+
+| EVE Devices | RGB666 | RGB888 | Hardware Default |
+| --- | --- | --- | --- |
+| FT800 / FT801 | Yes | No | RGB666 |
+| FT810 / FT811 | Yes | No | RGB666 |
+| FT812 / FT813 | Yes | Yes | RGB888 |
+| BT880 / BT881 | Yes | No | RGB666 |
+| BT882 / BT883 | Yes | Yes | RGB888 |
+| BT815 / BT816 | Yes | Yes | RGB888 |
+| BT817 / BT818 | Yes | Yes | RGB888 |
+
+Selecting RGB888 on any device, or RGB666 on a device limited to RGB666 output, retains the device-specific hardware default, avoiding unnecessary register writes.
+
+Additional output formats may be defined in `EVE_defs.h`, provided they are supported by the selected EVE device and display panel.
+
+This setting is not applicable to BT82x devices, which use separate LVDS scanout format settings.
+
 ### Co-processor Method Selection
 
 The `EVE_COPRO_METHOD` selection allows selection over the method used to control the co-processor command buffer. There are three methods which can be used. Not all can be used on all devices and in all ports.
@@ -737,7 +773,9 @@ The `EVE_MODULE`, `EVE_DEVICE`, `EVE_PANEL`, `EVE_DISPLAY_RES`, and `EVE_COPRO_M
 
 The `EVE_MODULE` macro is parsed first. Setting this to `EVE_NO_MODULE` will allow one or all of the `EVE_DEVICE`, `EVE_PANEL` and `EVE_DISPLAY_RES` macros to be picked up from the build file C definitions. The `EVE_COPRO_METHOD` is always parsed but ignored if the device type does not support the method.
 
-> **Note:** that the preprocessor may complain if it is asked to change the value of one of the macros. 
+The optional configuration macros `EVE_DISP_OUTBITS`, `EVE_TOUCH_ADDR`, `EVE_TOUCH_TYPE`, `EVE_QSPI_ENABLE`, `EVE_CUSTOM_TOUCH` and `EVE_LCD_INIT` may also be defined externally through compiler definitions, where supported by the selected EVE device and platform.
+
+> **Note:** that the preprocessor may complain if it is asked to change the value of one of the macros.
 
 ## Supported Platforms
 
@@ -1559,13 +1597,24 @@ The API provides a method for accessing the register and preserving any tested f
 
 For example, if a key press was detected and the bit set in the register during the period the application was waiting for a command buffer empty event the API can be queried with `EVE_LIB_GetInterrupt(EVE_INT_CMD_EMPTY)`. The `EVE_INT_TOUCH` bit would be unaffected and the application could later independently test the command for that event.
 
-Enabling the macro will add one 8-bit storage variable to the compiled project.
+Interrupt flag management is enabled by defining the `EVE_MANAGE_INTERRUPTS` macro, which is automatically defined when `EVE_COPRO_METHOD` is set to `EVE_COPRO_INT`. Enabling interrupt flag management will add one 8-bit storage
+variable to the compiled project.
+
+When interrupt flag management is enabled, all application access to `REG_INT_FLAGS` should be performed through `EVE_LIB_GetInterrupt()`.
 
 ### Accessing the INT# line
 
-The optional INT# line is provided for the EVE device to signal to the host MCU that an event has occurred.
+The optional active-low INT# signal allows the EVE device to signal to the host MCU that an interrupt event has occurred.
 
-This status can be accessed from the EVE API with the [`EVE_LIB_Int`](API.md#eve_lib_int) function. A value greater than zero indicates that the INT# line is asserted. On MCUs and Platforms that do not support reading the INT# line the return value will be -1.
+The state of the INT# signal can be obtained using [`EVE_LIB_Int`](API.md#eve_lib_int), which returns:
+
+- `0` when INT# is asserted (logic low).
+- A positive value when INT# is deasserted (logic high).
+- `-1` if reading the INT# line is unsupported by the MCU or platform.
+
+The INT# signal can be utilised for interrupt-based co-processor completion or application-specific interrupt handling.
+
+Interrupt flag management can be enabled independently of the selected co-processor method and does not require a physical INT# connection.
 
 ## API Reference
 
