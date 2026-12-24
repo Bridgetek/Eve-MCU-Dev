@@ -64,9 +64,15 @@
 
 /* Raspberry Pi Pico pins. CS# remains under software GPIO control. */
 /* Pins to match Bridgetek IDM2040-7A/MM2040EV boards. */
+#ifndef EVE_PIN_SCLK
 #define EVE_PIN_SCLK     2  // SCK
+#endif  // EVE_PIN_SCLK
+#ifndef EVE_PIN_MOSI
 #define EVE_PIN_MOSI     3  // MOSI (COPI)
+#endif  // EVE_PIN_MOSI
+#ifndef EVE_PIN_MISO
 #define EVE_PIN_MISO     4  // MISO (CIPO)
+#endif  // EVE_PIN_MISO
 /* Chip select pin */
 #ifndef EVE_PIN_CS
 #define EVE_PIN_CS       5  // CS#

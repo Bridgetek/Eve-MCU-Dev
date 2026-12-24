@@ -68,10 +68,16 @@
 /* Include functions for EVE-MCU-Dev library MCU layer */
 #include <MCU.h>
 
-/* SPI Master pins */
+/* SPI Master pins - Default pins are for original ESP32 versions */
+#ifndef EVE_PIN_SCLK
 #define EVE_PIN_SCLK GPIO_NUM_18
+#endif  // EVE_PIN_SCLK
+#ifndef EVE_PIN_MOSI
 #define EVE_PIN_MOSI GPIO_NUM_23
+#endif  // EVE_PIN_MOSI
+#ifndef EVE_PIN_MISO
 #define EVE_PIN_MISO GPIO_NUM_19
+#endif  // EVE_PIN_MISO
 /* Chip select pin */
 #ifndef EVE_PIN_CS
 #define EVE_PIN_CS   GPIO_NUM_22

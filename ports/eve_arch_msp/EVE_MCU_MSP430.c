@@ -58,10 +58,19 @@
 
 #define EVE_PIN_MISO            BIT1                // P1.1 is SPI MISO
 #define EVE_PIN_MOSI            BIT2                // P1.2 is SPI EVE_PIN_MOSI
-#define EVE_PIN_PD              BIT3                // P1.3 is Power Down, active low
 #define EVE_PIN_SCLK            BIT4                // P1.4 is SPI clock
+/* Chip select pin */
+#ifndef EVE_PIN_CS
 #define EVE_PIN_CS              BIT5                // P1.5 is Chip Select, active lwo
+#endif  // EVE_PIN_CS
+/* Powerdown pin */
+#ifndef EVE_PIN_PD
+#define EVE_PIN_PD              BIT3                // P1.3 is Power Down, active low
+#endif  // EVE_PIN_PD
+/* Interrupt pin */
+#ifndef EVE_PIN_INT
 #define EVE_PIN_INT             BIT6                // P1.6 is EVE interrupt, active low
+#endif  // EVE_PIN_INT
 
 #define DCO_FREQUENCY_HZ 8000000UL
 

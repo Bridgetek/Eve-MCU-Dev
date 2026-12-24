@@ -44,3 +44,46 @@ Where practical, these dependencies are included as Git submodules so that the r
 
 Currently, the `external/ftdi_libraries` submodule provides dependencies used by the `eve_libft4222` and `eve_libmpsse` ports.
 
+### Pin Mapping Support
+
+There are 2 levels of support for updating pins for EVE communication:
+- SPI pins:  SCLK, MISO, MOSI
+- GPIO pins: CS#, PD# and INT#
+
+The support is available through preprocessor macros that can be set either in the `EVE_config.h` file or in the build script or environment. 
+
+Macros have the following names:
+- SPI SCLK:  `EVE_PIN_SCLK`
+- SPI MOSI:  `EVE_PIN_MOSI`
+- SPI MISO:  `EVE_PIN_MISO`
+- CS#: `EVE_PIN_CS`
+- PD#: `EVE_PIN_PD`
+- INT#: `EVE_PIN_INT`
+
+The following platforms may modify the pin groups as per the following table:
+
+| Port Name | Platform Macro | SPI Pin Group | GPIO Pin Group|
+| --- | --- | --- | --- | 
+| Arduino | `ARDUINO` | No | Yes |
+| BeagleBone | `PLATFORM_BEAGLEBONE` | No | Yes |
+| Bridgetek FT9xx | `PLATFORM_FT9XX` | No | Yes |
+| Expressif ESP32 | `PLATFORM_ESP32` | Yes _1_ | Yes |
+| Infineon PSoc 6  | `PLATFORM_INFINEON_PSOC6` | Yes | Yes |
+| Microchip PIC18F | `PLATFORM_PIC` | No | No _2_ |
+| NXP K64 | `PLATFORM_NXPK64` | No | No _2_ |
+| Raspberry Pi | `PLATFORM_RASPBERRYPI` | No | Yes |
+| Raspberry Pi Pico (SDK and VS Code) | Yes _3_ | Yes |
+| ST STM32 (Keil) | `PLATFORM_STM32` | Yes _3_ _4_ | Yes _4_ |
+| ST STM32Cube | `PLATFORM_STM32CUBE` | Yes _3_ _4_ | Yes _4_ |
+| TI MSP430 | `PLATFORM_MSP430` | No | Yes _5_ |
+| TI MSPM0 | `PLATFORM_MSPM0` | No | Yes _6_ |
+| Generic using libMPSSE | `USE_MPSSE` _(3)_ |  No | No |
+| Generic using libFT4222 | `USE_FT4222` _(3)_ | No | No |
+| Generic using EVE Emulator | `PLATFORM_EMULATOR` | N/A | N/A |
+
+- _1_: The pins may be remapped through the GPIO matrix which may limit throughput. Default pins for the SPIM for the original ESP32 are used. Consider changing to the dedicated pins on newer versions of ESP32.
+- _2_: The GPIO pins are set using bitmasks in registers and is not suitable for this method of changing the pins.
+- _3_: There are a limited number of pins which support each SPI signal.
+- _4_: Configuration must be done through the STM32CubeMX program.
+- _5_: The notation `BIT_x` is used and all pins must be on port 1.
+- _6_: The CCS 20 configuration program must be used to change the pins.
