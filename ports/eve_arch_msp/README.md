@@ -52,7 +52,19 @@ The pin connections for MSP430 Launchpad module is as follows for the 2x8 and 1x
 
 Ensure that the power supply from the MSP430 module is capable of also powering the EVE board. If using third-party modules which may consume more current, a separate power connection to the EVE module could be used, with the grounds of the MSP430 and EVE modules common to both power sources.
 
-## SPI
+#### GPIO
+
+The GPIO pins can be changed by setting the following preprocessor macros:
+
+- CS#: `EVE_PIN_CS`
+- PD#: `EVE_PIN_PD`
+- INT# `EVE_PIN_INT`
+
+The PD# and CS# pins are setup as GPIO output pins with a "Low" output and no pull ups or pull downs, as they are controlled by software. 
+
+The INT# pin is setup as a GPIO input with no pull ups or pull downs.
+
+#### SPI
 
 The following table shows the SPI transfer frequencies for the MSP430:
 
@@ -60,17 +72,15 @@ The following table shows the SPI transfer frequencies for the MSP430:
 | --- | --- |
 | 1 MHz | 1 MHz |
 
-The EVE PD# and CS# pins are controlled by software using GPIOs. The CS# and PD# pins are setup as GPIO output pins with a "Low" output and no pull ups or pull downs, as they are controlled by software. 
+The SPI CS# pin is controlled by software using GPIOs. 
 
-The INT# pin is setup as a GPIO input with no pull ups or pull downs.
-
-## Files
+### Files
 
 | File | Function |
 | --- | --- |
 | [EVE_MCU_MSP430.c](EVE_MCU_MSP430.c) | Common file for MSP430, higher level read/writes, endian conversions, SPI peripheral setup and control, CS and PD pin control. |
 
-## Compilation
+### Compilation
 
 The "platform" macro `PLATFORM_MSP430` must be set to enable this port. All other platform macros must be undefined.
 
@@ -80,7 +90,7 @@ The macro is added to the "Pre-define NAME" section.
 
 ![ccs20_macros.png](../../docs/ccs20_macros.png)
 
-## Example Software
+### Example Software
 
 Please refer to the [MSP430 Simple example](../../examples/simple/MSP430/simple/README.md) for instructions on using the port in an EVE-MCU-Dev project.
 
@@ -122,7 +132,19 @@ Pins are defined in the example code using the CCS Studio configuration interfac
 
 Ensure that the power supply from the MSPM0 module is capable of also powering the EVE board. If using third-party modules which may consume more current, a separate power connection to the EVE module could be used, with the grounds of the MSPM0 and EVE modules common to both power sources.
 
-## SPI
+#### GPIO
+
+The GPIO pins can be changed by setting the following preprocessor macros:
+
+- CS#: `EVE_PIN_CS`
+- PD#: `EVE_PIN_PD`
+- INT# `EVE_PIN_INT`
+
+The PD# and CS# pins are setup as GPIO output pins with a "Low" output and no pull ups or pull downs, as they are controlled by software. 
+
+The INT# pin is setup as a GPIO input with no pull ups or pull downs.
+
+#### SPI
 
 The following table shows the SPI transfer frequencies for the MSPM0:
 
@@ -130,17 +152,15 @@ The following table shows the SPI transfer frequencies for the MSPM0:
 | --- | --- |
 | 1 MHz | 1 MHz |
 
-The EVE PD# and CS# pins are controlled by software using GPIOs. The CS# and PD# pins are setup as GPIO output pins with a "Low" output and no pull ups or pull downs, as they are controlled by software. 
+The SPI CS# pin is controlled by software using GPIOs. 
 
-The INT# pin is setup as a GPIO input with no pull ups or pull downs.
-
-## Files
+### Files
 
 | File | Function |
 | --- | --- |
 | [EVE_MCU_MSPM0.c](EVE_MCU_MSPM0.c) | Common file for MSPM0, higher level read/writes, endian conversions, SPI peripheral setup and control, CS and PD pin control. |
 
-## Compilation
+### Compilation
 
 The "platform" macro `PLATFORM_MSPM0` must be set to enable this port. All other platform macros must be undefined.
 
@@ -148,6 +168,6 @@ To set the CCS 20 project to compile for the MSPM0 the macro must be set in the 
 This can be reached using the "Project" menu then "Properties". Next "Predefined Symbols" is selected. 
 The macro is added to the "Pre-define NAME" section as per the instructions in the [MSP430](#msp430) compilation section.
 
-## Example Software
+### Example Software
 
 Please refer to the [MSPM0 Simple example](../../examples/simple/MSPM0/simple/README.md) for instructions on using the port in an EVE-MCU-Dev project.

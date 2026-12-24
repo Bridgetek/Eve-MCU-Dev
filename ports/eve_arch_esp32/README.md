@@ -48,10 +48,43 @@ The pin connections for ESP32 Thing modules is as follows for the 2x8 and 1x10 c
 | 2 | VUSB | 10 | 7 | 5V | Purple 🟪 |
 | 1 | GND | 11/12 | 9/10 | GND | Black ⬛ |
 
-
 - (1) The INT# line is not required for operation unless `EVE_COPRO_METHOD` macro is set with `EVE_COPRO_INT` in the configuration for EVE-MCU-Dev, or the application requires access to the INT# signal
 
+On newer ESP32 versions (ESP32-S2, ESP32-S3, ESP32-C3 etc.) the default SPI pins in this port will be remapped through the GPIO matrix to the set pins above.
+Consider using the dedicated pins for SPI on these versions.
+
 Ensure that the power supply from the ESP32 Thing module is capable of also powering the EVE board. If using third-party modules which may consume more current, a separate power connection to the EVE module could be used, with the grounds of the ESP32 Thing and EVE modules common to both power sources.
+
+#### GPIO
+
+The GPIO pins can be changed by setting the following preprocessor macros:
+
+- CS#: `EVE_PIN_CS`
+- PD#: `EVE_PIN_PD`
+- INT# `EVE_PIN_INT`
+
+The PD# and CS# pins are setup as GPIO output pins with a "Low" output and no pull ups or pull downs, as they are controlled by software. 
+
+The INT# pin is setup as a GPIO input with no pull ups or pull downs.
+
+#### SPI
+
+The following table shows the SPI transfer frequencies for the ESP32:
+
+| Initialisation Phase | Runtime |
+| --- | --- |
+| 1 MHz | 20 MHz |
+
+The ESP32 Thing has a (deprecated) 26 MHz crystal. 
+If this device is used then the default monitor baud rate is 74880 baud rather than 115200 baud with an ESP32 with the currently supported 40 MHz crystal.
+
+It is possible to change the pins used for the SPI using the following macros:
+- SPI SCLK:  `EVE_PIN_SCLK`
+- SPI MOSI:  `EVE_PIN_MOSI`
+- SPI MISO:  `EVE_PIN_MISO`
+
+Routing the SPI signals away from the default pins through the GPIO matrix may reduce the operating speed of the interface.
+The SPI CS# pin is controlled by software using GPIOs. 
 
 ### ESP32-DevKitC
 
@@ -82,7 +115,19 @@ The pin connections for ESP32-DevKitC modules is as follows for the 2x8 and 1x10
 
 Ensure that the power supply from the ESP32-DevKitC module is capable of also powering the EVE board. If using third-party modules which may consume more current, a separate power connection to the EVE module could be used, with the grounds of the ESP32-DevKitC and EVE modules common to both power sources.
 
-## SPI
+#### GPIO
+
+The GPIO pins can be changed by setting the following preprocessor macros:
+
+- CS#: `EVE_PIN_CS`
+- PD#: `EVE_PIN_PD`
+- INT# `EVE_PIN_INT`
+
+The PD# and CS# pins are setup as GPIO output pins with a "Low" output and no pull ups or pull downs, as they are controlled by software. 
+
+The INT# pin is setup as a GPIO input with no pull ups or pull downs.
+
+#### SPI
 
 The following table shows the SPI transfer frequencies for the ESP32:
 
@@ -90,12 +135,13 @@ The following table shows the SPI transfer frequencies for the ESP32:
 | --- | --- |
 | 1 MHz | 20 MHz |
 
-The ESP32 Thing has a (deprecated) 26 MHz crystal. 
-If this device is used then the default monitor baud rate is 74880 baud rather than 115200 baud with an ESP32 with the currently supported 40 MHz crystal.
+It is possible to change the pins used for the SPI using the following macros:
+- SPI SCLK:  `EVE_PIN_SCLK`
+- SPI MOSI:  `EVE_PIN_MOSI`
+- SPI MISO:  `EVE_PIN_MISO`
 
-The EVE PD# and CS# pins are controlled by software using GPIOs.The CS# and PD# pins are setup as GPIO output pins with a "Low" output and no pull ups or pull downs, as they are controlled by software. 
-
-The INT# pin is setup as a GPIO input with no pull ups or pull downs.
+Routing the SPI signals away from the default pins through the GPIO matrix may reduce the operating speed of the interface.
+The SPI CS# pin is controlled by software using GPIOs. 
 
 ## Files
 

@@ -18,7 +18,7 @@ The port for FT9XX comprises the MCU connected to the EVE device via the SPI bus
 
 The FT9XX port was developed using a board from the MM900EV1B series along with the UMFTPD2A debug and programming module. 
 
-#### Connection to EVE
+### Connection to EVE
 
 The MM900EVxB modules can be attached directly to the rear of some modules (such as ME812A-WH50R, ME813A-WH50C, ME817EV modules and MM930Lite) or be connected via short wires to the corresponding signals if using a different EVE module.
 
@@ -41,7 +41,19 @@ An MM930Lite board can be connected to an EVE board using the through board conn
 
 ![MM930Lite Wiring Picture](../../docs/mm930lite.png)
 
-## SPI
+### GPIO
+
+The GPIO pins can be changed by setting the following preprocessor macros:
+
+- CS#: `EVE_PIN_CS`
+- PD#: `EVE_PIN_PD`
+- INT# `EVE_PIN_INT`
+
+The PD# and CS# pins are setup as GPIO output pins with a "Low" output and no pull ups or pull downs, as they are controlled by software. 
+
+The INT# pin is setup as a GPIO input with no pull ups or pull downs.
+
+### SPI
 
 The following table shows the SPI transfer frequencies for the FT9xx port:
 
@@ -49,9 +61,7 @@ The following table shows the SPI transfer frequencies for the FT9xx port:
 | --- | --- |
 | 12.5 MHz | 12.5 MHz |
 
-The EVE PD# and CS# pins are controlled by software using GPIOs.The CS# and PD# pins are setup as GPIO output pins with a "Low" output and no pull ups or pull downs, as they are controlled by software. 
-
-The INT# pin is setup as a GPIO input with no pull ups or pull downs.
+The SPI CS# pin is controlled by software using GPIOs. 
 
 ## Files
 

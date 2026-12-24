@@ -53,7 +53,19 @@ The pin connections for CY8CPROTO-062S2-43439 module is as follows for the 2x8 a
 
 Ensure that the power supply from the Infineon PSoC 6 module is capable of also powering the EVE board. If using third-party modules which may consume more current, a separate power connection to the EVE module could be used, with the grounds of the Infineon PSoC 6 and EVE modules common to both power sources.
 
-## SPI
+### GPIO
+
+The GPIO pins can be changed by setting the following preprocessor macros:
+
+- CS#: `EVE_PIN_CS`
+- PD#: `EVE_PIN_PD`
+- INT# `EVE_PIN_INT`
+
+The PD# and CS# pins are setup as GPIO output pins with a "Low" output and no pull ups or pull downs, as they are controlled by software. 
+
+The INT# pin is setup as a GPIO input with no pull ups or pull downs.
+
+### SPI
 
 The following table shows the SPI transfer frequencies for the Infineon PSoC 6:
 
@@ -61,9 +73,12 @@ The following table shows the SPI transfer frequencies for the Infineon PSoC 6:
 | --- | --- |
 | 1 MHz | 24 MHz |
 
-The EVE PD# and CS# pins are controlled by software using GPIOs. The CS# and PD# pins are setup as GPIO output pins with a "Low" output and no pull ups or pull downs, as they are controlled by software. 
+It is possible to change the pins used for the SPI using the following macros:
+- SPI SCLK:  `EVE_PIN_SCLK`
+- SPI MOSI:  `EVE_PIN_MOSI`
+- SPI MISO:  `EVE_PIN_MISO`
 
-The INT# pin is setup as a GPIO input with no pull ups or pull downs.
+The SPI CS# pin is controlled by software using GPIOs. 
 
 ## Files
 

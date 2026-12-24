@@ -54,11 +54,19 @@ The pin connections for Arduino modules is as follows for the 2x8 and 1x10 conne
 
 Ensure that the power supply from the Arduino module is capable of also powering the EVE board. If using third-party modules which may consume more current, a separate power connection to the EVE module could be used, with the grounds of the Arduino and EVE modules common to both power sources.
 
-### Other Modules
+#### GPIO
 
-Other modules have been tested. Please refer to the datasheet for the module and the accompanying Arduino documentation for that module to decide on wiring.
+The GPIO pins can be changed by setting the following preprocessor macros:
 
-## SPI
+- CS#: `EVE_PIN_CS`
+- PD#: `EVE_PIN_PD`
+- INT# `EVE_PIN_INT`
+
+The PD# and CS# pins are setup as GPIO output pins with a "Low" output and no pull ups or pull downs, as they are controlled by software. 
+
+The INT# pin is setup as a GPIO input with no pull ups or pull downs.
+
+#### SPI
 
 The following table shows the SPI transfer frequencies for the Arduino port:
 
@@ -69,9 +77,16 @@ The following table shows the SPI transfer frequencies for the Arduino port:
 The maximum runtime speed of the SPI bus is reduced to support the legacy Arduino boards.
 This may be increased in line with the supported SPI frequencies of more capable Arduino boards.
 
-The EVE PD# and CS# pins are controlled by software using GPIOs.The CS# and PD# pins are setup as GPIO output pins with a "Low" output and no pull ups or pull downs, as they are controlled by software. 
+Depending on the Arduino framework being used it may be possible to change the pins used for the SPI using the following macros:
+- SPI SCLK:  `EVE_PIN_SCLK`
+- SPI MOSI:  `EVE_PIN_MOSI`
+- SPI MISO:  `EVE_PIN_MISO`
 
-The INT# pin is setup as a GPIO input with no pull ups or pull downs.
+The SPI CS# pin is controlled by software using GPIOs. 
+
+### Other Modules
+
+Other modules have been tested. Please refer to the datasheet for the module and the accompanying Arduino documentation for that module to decide on wiring.
 
 ## Compilation
 

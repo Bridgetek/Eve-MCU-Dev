@@ -40,11 +40,17 @@ The pin connections for 40-pin PIC18F46K22 package is as follows for the 2x8 and
 | N/A | VUSB | 10 | 7 | 5V | Purple 🟪 |
 | N/A | GND | 11/12 | 9/10 | GND | Black ⬛ |
 
-- (1) The INT# line is not required for operation unless `EVE_COPRO_METHOD` macro is set with `EVE_COPRO_INT` in the configuration for EVE-MCU-Dev, or the application requires access to the INT# signal. **Note:** This has not been tested on hardware.
+- (1) The INT# line is not required for operation unless `EVE_COPRO_METHOD` macro is set with `EVE_COPRO_INT` in the configuration for EVE-MCU-Dev, or the application requires access to the INT# signal.
 
 Ensure that the power supply from the PIC18F module is capable of also powering the EVE board. If using third-party modules which may consume more current, a separate power connection to the EVE module could be used, with the grounds of the PIC18F and EVE modules common to both power sources.
 
-## SPI
+### GPIO
+
+The PD# and CS# pins are setup as GPIO output pins with a "Low" output and no pull ups or pull downs, as they are controlled by software. 
+
+The INT# pin is setup as a GPIO input with no pull ups or pull downs.
+
+### SPI
 
 The following table shows the SPI transfer frequencies for the PIC18F port:
 
@@ -55,9 +61,7 @@ The following table shows the SPI transfer frequencies for the PIC18F port:
 The SPI bus frequency is not increased for runtime on the PCI18F.
 This can be changed if required in an application to suit the application.
 
-The EVE PD# and CS# pins are controlled by software using GPIOs. The CS# and PD# pins are setup as GPIO output pins with a "Low" output and no pull ups or pull downs, as they are controlled by software. 
-
-The INT# pin is setup as a GPIO input with no pull ups or pull downs.
+The SPI CS# pin is controlled by software using GPIOs. 
 
 ## Files
 
