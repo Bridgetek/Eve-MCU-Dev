@@ -46,10 +46,6 @@
 /* Include EVE-MCU-Dev library API layer and other required headers. */
 #include "eve_example.h"
 
-#if IS_EVE_API(1, 2, 3, 4)
-#error This example requires EVE API 5 or above.
-#endif
-
 /* CONSTANTS ***********************************************************************/
 
 // At the end of the first pass of the main loop return to prevent the simulator 

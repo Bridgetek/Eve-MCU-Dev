@@ -64,11 +64,18 @@
 /* P9 Pin 18 - MOSI (SPI0_D1) */
 /* P9 Pin 21 - MISO (SPI0_D0) */
 /* P9 Pin 22 - SCLK (SPI0_SCLK) */
-#define PIN_NUM_CS   51 /* (GPIO1/19) P9 Pin 16 - Note this is not the SPI0_CS0 pin. */
+/* Chip select pin */
+#ifndef EVE_PIN_CS
+#define EVE_PIN_CS   51 /* (GPIO1/19) P9 Pin 16 - Note this is not the SPI0_CS0 pin. */
+#endif  // EVE_PIN_CS
 /* Powerdown pin */
-#define PIN_NUM_PD   48 /* (GPIO1/16) P9 Pin 15 */
+#ifndef EVE_PIN_PD
+#define EVE_PIN_PD   48 /* (GPIO1/16) P9 Pin 15 */
+#endif  // EVE_PIN_PD
 /* Interrupt pin */
-#define PIN_NUM_INT  50 /* (GPIO1/18) P9 Pin 14 */
+#ifndef EVE_PIN_INT
+#define EVE_PIN_INT  50 /* (GPIO1/18) P9 Pin 14 */
+#endif  // EVE_PIN_INT
 
 /* Stringification macros. */
 #define str(s) xstr(s)
@@ -88,12 +95,12 @@ static int spiHandle = 0;
 const char *SPI_device = "/dev/spidev1.0";
 const char *GPIO_export = "/sys/class/gpio/export";
 const char *GPIO_unexport = "/sys/class/gpio/unexport";
-const char *GPIO_pd_dir = "/sys/class/gpio/gpio" str(PIN_NUM_PD) "/direction";
-const char *GPIO_cs_dir = "/sys/class/gpio/gpio" str(PIN_NUM_CS) "/direction";
-const char *GPIO_int_dir = "/sys/class/gpio/gpio" str(PIN_NUM_INT) "/direction";
-const char *GPIO_pd_val = "/sys/class/gpio/gpio" str(PIN_NUM_PD) "/value";
-const char *GPIO_cs_val = "/sys/class/gpio/gpio" str(PIN_NUM_CS) "/value";
-const char *GPIO_int_val = "/sys/class/gpio/gpio" str(PIN_NUM_INT) "/value";
+const char *GPIO_pd_dir = "/sys/class/gpio/gpio" str(EVE_PIN_PD) "/direction";
+const char *GPIO_cs_dir = "/sys/class/gpio/gpio" str(EVE_PIN_CS) "/direction";
+const char *GPIO_int_dir = "/sys/class/gpio/gpio" str(EVE_PIN_INT) "/direction";
+const char *GPIO_pd_val = "/sys/class/gpio/gpio" str(EVE_PIN_PD) "/value";
+const char *GPIO_cs_val = "/sys/class/gpio/gpio" str(EVE_PIN_CS) "/value";
+const char *GPIO_int_val = "/sys/class/gpio/gpio" str(EVE_PIN_INT) "/value";
 
 int Platform_Init(void)
 {
@@ -122,20 +129,20 @@ int Platform_Init(void)
 
     if ((hGPIO = fopen(GPIO_unexport, "w")) != NULL)
     {
-        fwrite(str(PIN_NUM_PD), sizeof(char), strlen(str(PIN_NUM_PD)), hGPIO);
-        fwrite(str(PIN_NUM_CS), sizeof(char), strlen(str(PIN_NUM_CS)), hGPIO);
+        fwrite(str(EVE_PIN_PD), sizeof(char), strlen(str(EVE_PIN_PD)), hGPIO);
+        fwrite(str(EVE_PIN_CS), sizeof(char), strlen(str(EVE_PIN_CS)), hGPIO);
         fclose(hGPIO);
         hGPIO = NULL;
     }
 
     if ((hGPIO = fopen(GPIO_export, "w")) != NULL)
     {
-        fwrite(str(PIN_NUM_PD), sizeof(char), strlen(str(PIN_NUM_PD)), hGPIO);
+        fwrite(str(EVE_PIN_PD), sizeof(char), strlen(str(EVE_PIN_PD)), hGPIO);
         fclose(hGPIO);
     }
     if ((hGPIO = fopen(GPIO_export, "w")) != NULL)
     {
-        fwrite(str(PIN_NUM_CS), sizeof(char), strlen(str(PIN_NUM_CS)), hGPIO);
+        fwrite(str(EVE_PIN_CS), sizeof(char), strlen(str(EVE_PIN_CS)), hGPIO);
         fclose(hGPIO);
     }
     hGPIO = NULL;
@@ -154,7 +161,7 @@ int Platform_Init(void)
     }
     else
     {
-        printf("failed to set GPIO direction %d!\n", PIN_NUM_PD);
+        printf("failed to set GPIO direction %d!\n", EVE_PIN_PD);
     }
 
     if ((hGPIO = fopen(GPIO_cs_dir, "r+")) != NULL)
@@ -171,7 +178,7 @@ int Platform_Init(void)
     }
     else
     {
-        printf("failed to set GPIO chip select %d!\n", PIN_NUM_CS);
+        printf("failed to set GPIO chip select %d!\n", EVE_PIN_CS);
     }
 
     if ((hGPIO = fopen(GPIO_int_dir, "r+")) != NULL)
@@ -182,12 +189,12 @@ int Platform_Init(void)
     }
     else
     {
-        printf("failed to set GPIO chip select %d!\n", PIN_NUM_INT);
+        printf("failed to set GPIO chip select %d!\n", EVE_PIN_INT);
     }
 
     if (hGPIO == NULL)
     {
-        printf("failed to export GPIO %d. Make sure you run this with \"sudo\"\n", PIN_NUM_PD);
+        printf("failed to export GPIO %d. Make sure you run this with \"sudo\"\n", EVE_PIN_PD);
         return -1;
     }
 

@@ -91,25 +91,34 @@ int8_t platform_calib_init(void)
 int8_t platform_calib_write(void *calib, uint32_t len)
 {
     FILE *h1 = port_fopen( config_file, "w");
+    size_t wlen;
     if( !h1 )
     {
         return -1;
     }
-
-    fwrite(calib, len, 1, h1);
+    wlen = fwrite(calib, len, 1, h1);
     fclose(h1);
+    if (wlen == 0)
+    {
+        return -1;
+    }
     return 0;
 }
 
 int8_t platform_calib_read(void *calib, uint32_t len)
 {
     FILE *h1 = port_fopen( config_file, "r");
+    size_t rlen;
     if( !h1 )
     {
         return -1;
     }
-    fread(calib, len, 1, h1);
+    rlen = fread(calib, len, 1, h1);
     fclose(h1);
+    if (rlen == 0)
+    {
+        return -1;
+    }
     return 0;
 }
 //@}

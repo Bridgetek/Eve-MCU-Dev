@@ -69,14 +69,21 @@
 #include <MCU.h>
 
 /* SPI Master pins */
-#define PIN_NUM_CLK  GPIO_NUM_18
-#define PIN_NUM_MOSI GPIO_NUM_23
-#define PIN_NUM_MISO GPIO_NUM_19
-#define PIN_NUM_CS   GPIO_NUM_22
+#define EVE_PIN_SCLK GPIO_NUM_18
+#define EVE_PIN_MOSI GPIO_NUM_23
+#define EVE_PIN_MISO GPIO_NUM_19
+/* Chip select pin */
+#ifndef EVE_PIN_CS
+#define EVE_PIN_CS   GPIO_NUM_22
+#endif  // EVE_PIN_CS
 /* Powerdown pin */
-#define PIN_NUM_PD   GPIO_NUM_16
+#ifndef EVE_PIN_PD
+#define EVE_PIN_PD   GPIO_NUM_16
+#endif  // EVE_PIN_PD
 /* Interrupt pin */
-#define PIN_NUM_INT  GPIO_NUM_17
+#ifndef EVE_PIN_INT
+#define EVE_PIN_INT  GPIO_NUM_17
+#endif  // EVE_PIN_INT
 
 // SPI device
 static spi_device_handle_t eve_spi;
@@ -99,9 +106,9 @@ static void mcu_setup_spi(int speed)
     esp_err_t ret;
 
     spi_bus_config_t buscfg={
-        .mosi_io_num = PIN_NUM_MOSI,
-        .miso_io_num = PIN_NUM_MISO,
-        .sclk_io_num = PIN_NUM_CLK,
+        .mosi_io_num = EVE_PIN_MOSI,
+        .miso_io_num = EVE_PIN_MISO,
+        .sclk_io_num = EVE_PIN_SCLK,
         .quadwp_io_num=-1,
         .quadhd_io_num=-1,
         .data4_io_num=-1,
@@ -164,7 +171,7 @@ int MCU_Init(void)
     // Set gpio_config as output mode
     io_conf.mode = GPIO_MODE_OUTPUT;
     // Bit mask of the Chip Select and Power Down output pins
-    io_conf.pin_bit_mask = BIT(PIN_NUM_PD) | BIT(PIN_NUM_CS) | BIT(PIN_NUM_BLUE_LED);
+    io_conf.pin_bit_mask = BIT(EVE_PIN_PD) | BIT(EVE_PIN_CS) | BIT(PIN_NUM_BLUE_LED);
     // Disable pull-down mode
     io_conf.pull_down_en = GPIO_PULLDOWN_DISABLE;
     // Disable pull-up mode
@@ -173,7 +180,7 @@ int MCU_Init(void)
     gpio_config(&io_conf);
 
     // Interrupt input (no pull-up or -down)
-    gpio_set_direction(PIN_NUM_INT, GPIO_MODE_INPUT);
+    gpio_set_direction(EVE_PIN_INT, GPIO_MODE_INPUT);
 
     // Setup initial conditions on control pins
     MCU_CShigh();
@@ -224,31 +231,31 @@ int MCU_SetSPIMode(uint8_t mode)
 // --------------------- Chip Select line low ----------------------------------
 void MCU_CSlow(void)
 {
-    gpio_set_level(PIN_NUM_CS, 0);
+    gpio_set_level(EVE_PIN_CS, 0);
 }  
 
 // --------------------- Chip Select line high ---------------------------------
 void MCU_CShigh(void)
 {
-    gpio_set_level(PIN_NUM_CS, 1);
+    gpio_set_level(EVE_PIN_CS, 1);
 }
 
 // -------------------------- PD line low --------------------------------------
 void MCU_PDlow(void)
 {
-    gpio_set_level(PIN_NUM_PD, 0);
+    gpio_set_level(EVE_PIN_PD, 0);
 }
 
 // ------------------------- PD line high --------------------------------------
 void MCU_PDhigh(void)
 {
-    gpio_set_level(PIN_NUM_PD, 1);
+    gpio_set_level(EVE_PIN_PD, 1);
 }
 
 // ------------------------ interrupt input ------------------------------------
 int MCU_Int(void) 
 {
-    return gpio_get_level(PIN_NUM_INT);
+    return gpio_get_level(EVE_PIN_INT);
 }
 
 // --------------------- SPI Send and Receive ----------------------------------

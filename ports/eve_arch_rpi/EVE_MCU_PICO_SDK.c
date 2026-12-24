@@ -64,12 +64,22 @@
 
 /* Raspberry Pi Pico pins. CS# remains under software GPIO control. */
 /* Pins to match Bridgetek IDM2040-7A/MM2040EV boards. */
-static const uint eve_pd_pin = 7u;
-static const uint eve_cs_pin = 5u;
-static const uint eve_sck_pin = 2u;
-static const uint eve_mosi_pin = 3u;
-static const uint eve_miso_pin = 4u;
-static const uint eve_int_pin = 6u;
+#define EVE_PIN_SCLK     2  // SCK
+#define EVE_PIN_MOSI     3  // MOSI (COPI)
+#define EVE_PIN_MISO     4  // MISO (CIPO)
+/* Chip select pin */
+#ifndef EVE_PIN_CS
+#define EVE_PIN_CS       5  // CS#
+#endif  // EVE_PIN_CS
+/* Powerdown pin */
+#ifndef EVE_PIN_PD
+#define EVE_PIN_PD       7   // PD#
+#endif  // EVE_PIN_PD
+/* Interrupt pin */
+#ifndef EVE_PIN_INT
+#define EVE_PIN_INT      6   // INT#
+#endif  // EVE_PIN_INT
+
 // Port to match Bridgetek IDM2040-7A/MM2040EV boards.
 static spi_inst_t *eve_spi_port = spi0;
 
@@ -84,18 +94,18 @@ static spi_inst_t *eve_spi_port = spi0;
 int MCU_Init(void)
 {
     // Initialise CS# (SPI Chip Select) pin high
-    gpio_init(eve_cs_pin);
-    gpio_put(eve_cs_pin, 1u);
-    gpio_set_dir(eve_cs_pin, GPIO_OUT);
+    gpio_init(EVE_PIN_CS);
+    gpio_put(EVE_PIN_CS, 1u);
+    gpio_set_dir(EVE_PIN_CS, GPIO_OUT);
 
     // Initialise PD# (Power Down) pin high
-    gpio_init(eve_pd_pin);
-    gpio_put(eve_pd_pin, 1u);
-    gpio_set_dir(eve_pd_pin, GPIO_OUT);
+    gpio_init(EVE_PIN_PD);
+    gpio_put(EVE_PIN_PD, 1u);
+    gpio_set_dir(EVE_PIN_PD, GPIO_OUT);
 
     // Initialise INT# (Interrupt) pin as input
-    gpio_init(eve_int_pin);
-    gpio_set_dir(eve_int_pin, GPIO_IN);
+    gpio_init(EVE_PIN_INT);
+    gpio_set_dir(EVE_PIN_INT, GPIO_IN);
 
     // Set SPI clock speed to 1 MHz
     // 1 MHz allows all EVE devices to initialise correctly
@@ -110,9 +120,9 @@ int MCU_Init(void)
                     SPI_MSB_FIRST);
 
     // Initialize SPI pin functions
-    gpio_set_function(eve_sck_pin, GPIO_FUNC_SPI);
-    gpio_set_function(eve_mosi_pin, GPIO_FUNC_SPI);
-    gpio_set_function(eve_miso_pin, GPIO_FUNC_SPI);
+    gpio_set_function(EVE_PIN_SCLK, GPIO_FUNC_SPI);
+    gpio_set_function(EVE_PIN_MOSI, GPIO_FUNC_SPI);
+    gpio_set_function(EVE_PIN_MISO, GPIO_FUNC_SPI);
 
     return 0;
 }
@@ -120,8 +130,8 @@ int MCU_Init(void)
 int MCU_Deinit(void)
 {
     /* Leave EVE in a safe state. */
-    gpio_put(eve_cs_pin, 1u);
-    gpio_put(eve_pd_pin, 0u);
+    gpio_put(EVE_PIN_CS, 1u);
+    gpio_put(EVE_PIN_PD, 0u);
 
     /* Disable SPI. */
     spi_deinit(eve_spi_port);
@@ -153,31 +163,31 @@ int MCU_SetSPIMode(uint8_t mode)
 // --------------------- Chip Select line low ----------------------------------
 inline void MCU_CSlow(void)
 {
-    gpio_put(eve_cs_pin, 0u);
+    gpio_put(EVE_PIN_CS, 0u);
 }  
 
 // --------------------- Chip Select line high ---------------------------------
 inline void MCU_CShigh(void)
 {
-    gpio_put(eve_cs_pin, 1u);
+    gpio_put(EVE_PIN_CS, 1u);
 }
 
 // -------------------------- PD line low --------------------------------------
 inline void MCU_PDlow(void)
 {
-    gpio_put(eve_pd_pin, 0u);
+    gpio_put(EVE_PIN_PD, 0u);
 }
 
 // ------------------------- PD line high --------------------------------------
 inline void MCU_PDhigh(void)
 {
-    gpio_put(eve_pd_pin, 1u);
+    gpio_put(EVE_PIN_PD, 1u);
 }
 
 // ------------------------ interrupt input ------------------------------------
 inline int MCU_Int(void) 
 {
-    bool val = gpio_get(eve_int_pin);
+    bool val = gpio_get(EVE_PIN_INT);
     return (int)val;
 }
 

@@ -56,12 +56,12 @@
 /* Include functions for EVE-MCU-Dev library MCU layer */
 #include <MCU.h>
 
-#define MISO            BIT1                // P1.1 is SPI MISO
-#define MOSI            BIT2                // P1.2 is SPI MOSI
-#define PD              BIT3                // P1.3 is Power Down, active low
-#define SCLK            BIT4                // P1.4 is SPI clock
-#define CS              BIT5                // P1.5 is Chip Select, active lwo
-#define INT             BIT6                // P1.6 is EVE interrupt, active low
+#define EVE_PIN_MISO            BIT1                // P1.1 is SPI MISO
+#define EVE_PIN_MOSI            BIT2                // P1.2 is SPI EVE_PIN_MOSI
+#define EVE_PIN_PD              BIT3                // P1.3 is Power Down, active low
+#define EVE_PIN_SCLK            BIT4                // P1.4 is SPI clock
+#define EVE_PIN_CS              BIT5                // P1.5 is Chip Select, active lwo
+#define EVE_PIN_INT             BIT6                // P1.6 is EVE interrupt, active low
 
 #define DCO_FREQUENCY_HZ 8000000UL
 
@@ -94,11 +94,11 @@ void initGpio(){
      * Configure INT (P1.6) as an active-low GPIO input
      * with the internal pull-up resistor enabled.
      */
-    P1SEL  &= ~INT;
-    P1SEL2 &= ~INT;
-    P1DIR  &= ~INT;
-    P1REN  |= INT;
-    P1OUT  |= INT;   // Select pull-up resistor
+    P1SEL  &= ~EVE_PIN_INT;
+    P1SEL2 &= ~EVE_PIN_INT;
+    P1DIR  &= ~EVE_PIN_INT;
+    P1REN  |= EVE_PIN_INT;
+    P1OUT  |= EVE_PIN_INT;   // Select pull-up resistor
 
     /*
      * Configure CS (P1.5) and PD (P1.3) as active-low
@@ -107,11 +107,11 @@ void initGpio(){
      * Set P1OUT before P1DIR to avoid briefly driving
      * either signal LOW during initialisation.
      */
-    P1SEL  &= ~(CS | PD);
-    P1SEL2 &= ~(CS | PD);
+    P1SEL  &= ~(EVE_PIN_CS | EVE_PIN_PD);
+    P1SEL2 &= ~(EVE_PIN_CS | EVE_PIN_PD);
 
-    P1OUT |= (CS | PD);  // Inactive HIGH
-    P1DIR |= (CS | PD);  // Configure as outputs
+    P1OUT |= (EVE_PIN_CS | EVE_PIN_PD);  // Inactive HIGH
+    P1DIR |= (EVE_PIN_CS | EVE_PIN_PD);  // Configure as outputs
 
 }
 
@@ -119,8 +119,8 @@ void initSPI()
 {
 
     /* set SPI pins in both P1SEL and P1SEL2 as to work with Universal Serial Communication Interface*/
-    P1SEL = MISO | MOSI | SCLK;             // p1.1 MISO, p1.2 MOSI, P1.4 SCLK
-    P1SEL2 = MISO | MOSI | SCLK;
+    P1SEL = EVE_PIN_MISO | EVE_PIN_MOSI | EVE_PIN_SCLK;             // p1.1 MISO, p1.2 MOSI, P1.4 SCLK
+    P1SEL2 = EVE_PIN_MISO | EVE_PIN_MOSI | EVE_PIN_SCLK;
 
     /* Set SPI clock speed to 1 MHz - See the notes for EVE_SPI_TIMEOUT in the MCU.h file. */
 
@@ -174,24 +174,24 @@ int MCU_Init(void){
 int MCU_Deinit(void)
 {
     /* Deselect EVE and assert power-down. */
-    P1OUT |= CS;
-    P1OUT &= ~PD;
+    P1OUT |= EVE_PIN_CS;
+    P1OUT &= ~EVE_PIN_PD;
 
     /* Disable SPI interrupts and hold USCI A0 in reset. */
     IE2 &= ~(UCA0RXIE | UCA0TXIE);
     UCA0CTL1 |= UCSWRST;
 
     /* Return SPI pins to GPIO inputs. */
-    P1SEL  &= ~(MISO | MOSI | SCLK);
-    P1SEL2 &= ~(MISO | MOSI | SCLK);
-    P1DIR  &= ~(MISO | MOSI | SCLK);
+    P1SEL  &= ~(EVE_PIN_MISO | EVE_PIN_MOSI | EVE_PIN_SCLK);
+    P1SEL2 &= ~(EVE_PIN_MISO | EVE_PIN_MOSI | EVE_PIN_SCLK);
+    P1DIR  &= ~(EVE_PIN_MISO | EVE_PIN_MOSI | EVE_PIN_SCLK);
 
     /* Leave INT as a pulled-up GPIO input. */
-    P1SEL  &= ~INT;
-    P1SEL2 &= ~INT;
-    P1DIR  &= ~INT;
-    P1REN  |= INT;
-    P1OUT  |= INT;
+    P1SEL  &= ~EVE_PIN_INT;
+    P1SEL2 &= ~EVE_PIN_INT;
+    P1DIR  &= ~EVE_PIN_INT;
+    P1REN  |= EVE_PIN_INT;
+    P1OUT  |= EVE_PIN_INT;
 
     return 0;
 }
@@ -400,7 +400,7 @@ int MCU_Int(void){
     
     uint8_t pinState;
 
-    pinState = ((P1IN & INT) != 0U);
+    pinState = ((P1IN & EVE_PIN_INT) != 0U);
 
     return pinState;
 }
@@ -408,7 +408,7 @@ int MCU_Int(void){
 // --------------------- Chip Select line low ---------------------------
 inline void MCU_CSlow(void)
 {
-    P1OUT &= (~CS);                       // CS# line low
+    P1OUT &= (~EVE_PIN_CS);                       // CS# line low
     __delay_cycles(80);
 }
 
@@ -416,19 +416,19 @@ inline void MCU_CSlow(void)
 inline void MCU_CShigh(void)
 {
     __delay_cycles(80);
-    P1OUT |= (CS);                        // CS# line high
+    P1OUT |= (EVE_PIN_CS);                        // CS# line high
 }
 
 // -------------------------- PD line low -------------------------------
 inline void MCU_PDlow(void)
 {
-    P1OUT &= (~PD);                       // PD# line low
+    P1OUT &= (~EVE_PIN_PD);                       // PD# line low
 }
 
 // ------------------------- PD line high -------------------------------
 inline void MCU_PDhigh(void)
 {
-    P1OUT |= (PD);                        // PD# line high
+    P1OUT |= (EVE_PIN_PD);                        // PD# line high
 }
 
 // --------------------------- msec based on timer ----------------------

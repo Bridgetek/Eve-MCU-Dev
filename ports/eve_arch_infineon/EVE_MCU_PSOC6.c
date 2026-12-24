@@ -16,12 +16,12 @@
  * Change these macros if a different SCB-compatible SPI pin group is used.
  * These have been copied from "eve_psoc6_config.h"
  */
-#define EVE_PSOC6_MOSI_PIN       P5_0
-#define EVE_PSOC6_MISO_PIN       P5_1
-#define EVE_PSOC6_SCLK_PIN       P5_2
-#define EVE_PSOC6_CS_PIN         P5_7
-#define EVE_PSOC6_PD_PIN         P5_5
-#define EVE_PSOC6_INT_PIN		 P5_6
+#define EVE_PIN_MOSI       P5_0
+#define EVE_PIN_MISO       P5_1
+#define EVE_PIN_SCLK       P5_2
+#define EVE_PIN_CS         P5_7
+#define EVE_PIN_PD         P5_5
+#define EVE_PIN_INT        P5_6
 
 #define EVE_PSOC6_SPI_INIT_HZ    (1000000UL)
 #define EVE_PSOC6_SPI_RUN_HZ     (24000000UL)
@@ -53,34 +53,34 @@ int MCU_Init(void)
     Cy_SysTick_SetCallback(0, SysTick_Callback);
     Cy_SysTick_Enable();
 
-    result = cyhal_gpio_init(EVE_PSOC6_CS_PIN, CYHAL_GPIO_DIR_OUTPUT,
+    result = cyhal_gpio_init(EVE_PIN_CS, CYHAL_GPIO_DIR_OUTPUT,
                             CYHAL_GPIO_DRIVE_STRONG, true);
     if (result != CY_RSLT_SUCCESS)
         return -1;
 
-    result = cyhal_gpio_init(EVE_PSOC6_PD_PIN, CYHAL_GPIO_DIR_OUTPUT,
+    result = cyhal_gpio_init(EVE_PIN_PD, CYHAL_GPIO_DIR_OUTPUT,
                             CYHAL_GPIO_DRIVE_STRONG, true);
     if (result != CY_RSLT_SUCCESS)
     {
-        cyhal_gpio_free(EVE_PSOC6_CS_PIN);
+        cyhal_gpio_free(EVE_PIN_CS);
         return -1;
     }
 
-    result = cyhal_gpio_init(EVE_PSOC6_INT_PIN,
+    result = cyhal_gpio_init(EVE_PIN_INT,
                          CYHAL_GPIO_DIR_INPUT,
                          CYHAL_GPIO_DRIVE_NONE, false);
 
     if (result != CY_RSLT_SUCCESS)
     {
-        cyhal_gpio_free(EVE_PSOC6_PD_PIN);
-        cyhal_gpio_free(EVE_PSOC6_CS_PIN);
+        cyhal_gpio_free(EVE_PIN_PD);
+        cyhal_gpio_free(EVE_PIN_CS);
         return -1;
     }
 
     result = cyhal_spi_init(&eve_spi,
-                            EVE_PSOC6_MOSI_PIN,
-                            EVE_PSOC6_MISO_PIN,
-                            EVE_PSOC6_SCLK_PIN,
+                            EVE_PIN_MOSI,
+                            EVE_PIN_MISO,
+                            EVE_PIN_SCLK,
                             NC,
                             NULL,
                             8,
@@ -88,9 +88,9 @@ int MCU_Init(void)
                             false);
     if (result != CY_RSLT_SUCCESS)
     {
-        cyhal_gpio_free(EVE_PSOC6_PD_PIN);
-        cyhal_gpio_free(EVE_PSOC6_CS_PIN);
-        cyhal_gpio_free(EVE_PSOC6_INT_PIN);
+        cyhal_gpio_free(EVE_PIN_PD);
+        cyhal_gpio_free(EVE_PIN_CS);
+        cyhal_gpio_free(EVE_PIN_INT);
         return -1;
     }
 
@@ -101,9 +101,9 @@ int MCU_Init(void)
         cyhal_spi_free(&eve_spi);
         eve_spi_initialized = false;
 
-        cyhal_gpio_free(EVE_PSOC6_INT_PIN);
-        cyhal_gpio_free(EVE_PSOC6_PD_PIN);
-        cyhal_gpio_free(EVE_PSOC6_CS_PIN);
+        cyhal_gpio_free(EVE_PIN_INT);
+        cyhal_gpio_free(EVE_PIN_PD);
+        cyhal_gpio_free(EVE_PIN_CS);
 
         return -1;
     }
@@ -118,9 +118,9 @@ int MCU_Deinit(void)
         cyhal_spi_free(&eve_spi);
         eve_spi_initialized = false;
     }
-    cyhal_gpio_free(EVE_PSOC6_PD_PIN);
-    cyhal_gpio_free(EVE_PSOC6_CS_PIN);
-    cyhal_gpio_free(EVE_PSOC6_INT_PIN);
+    cyhal_gpio_free(EVE_PIN_PD);
+    cyhal_gpio_free(EVE_PIN_CS);
+    cyhal_gpio_free(EVE_PIN_INT);
     return 0;
 }
 
@@ -131,27 +131,27 @@ int MCU_Setup(void)
 
 void MCU_CSlow(void)
 {
-    cyhal_gpio_write(EVE_PSOC6_CS_PIN, false);
+    cyhal_gpio_write(EVE_PIN_CS, false);
 }
 
 void MCU_CShigh(void)
 {
-    cyhal_gpio_write(EVE_PSOC6_CS_PIN, true);
+    cyhal_gpio_write(EVE_PIN_CS, true);
 }
 
 void MCU_PDlow(void)
 {
-    cyhal_gpio_write(EVE_PSOC6_PD_PIN, false);
+    cyhal_gpio_write(EVE_PIN_PD, false);
 }
 
 void MCU_PDhigh(void)
 {
-    cyhal_gpio_write(EVE_PSOC6_PD_PIN, true);
+    cyhal_gpio_write(EVE_PIN_PD, true);
 }
 
 int MCU_Int(void)
 {
-    return cyhal_gpio_read(EVE_PSOC6_INT_PIN);
+    return cyhal_gpio_read(EVE_PIN_INT);
 }
 
 void MCU_Delay_20ms(void)

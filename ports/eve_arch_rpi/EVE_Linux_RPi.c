@@ -71,9 +71,18 @@
     J8 Pin 18 - PD# (GPIO24) - Powerdown pin
     J8 Pin 16 - INT# (GPIO23) - Interrupt pin
 */
-#define PIN_NUM_PD   24
-#define PIN_NUM_CS   25
-#define PIN_NUM_INT  23
+/* Chip select pin */
+#ifndef EVE_PIN_CS
+#define EVE_PIN_CS   25
+#endif  // EVE_PIN_CS
+/* Powerdown pin */
+#ifndef EVE_PIN_PD
+#define EVE_PIN_PD   24
+#endif  // EVE_PIN_PD
+/* Interrupt pin */
+#ifndef EVE_PIN_INT
+#define EVE_PIN_INT  23
+#endif  // EVE_PIN_INT
 
 #define str(s) xstr(s)
 #define xstr(s) #s
@@ -92,11 +101,11 @@ static int spiHandle = 0;
 const char *SPI_device = "/dev/spidev0.0";
 const char *GPIO_chip = "gpiochip0";
 struct gpiod_chip *gpio_chip = NULL;
-unsigned int GPIO_pd_line_num = PIN_NUM_PD;  // GPIO pin number
+unsigned int GPIO_pd_line_num = EVE_PIN_PD;  // GPIO pin number
 struct gpiod_line *gpio_pd_line = NULL;
-unsigned int GPIO_cs_line_num = PIN_NUM_CS;  // GPIO pin number
+unsigned int GPIO_cs_line_num = EVE_PIN_CS;  // GPIO pin number
 struct gpiod_line *gpio_cs_line = NULL;
-unsigned int GPIO_int_line_num = PIN_NUM_INT;  // GPIO pin number
+unsigned int GPIO_int_line_num = EVE_PIN_INT;  // GPIO pin number
 struct gpiod_line *gpio_int_line = NULL;
 
 int Platform_Init(void)

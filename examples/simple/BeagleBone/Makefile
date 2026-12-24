@@ -7,10 +7,11 @@ LDFLAGS =
 
 TARGET = simple_$(shell basename $(CURDIR))
 
-OBJECTS = $(patsubst %.c, %.o, $(shell find . -name "*.c"))
+OBJECTS = $(patsubst %.c, %.o, $(shell find . main.c))
 OBJECTS += $(patsubst %.c, %.o, $(shell find ../common -name "*.c"))
 OBJECTS += $(patsubst %.c, %.o, $(shell find ../../../source -name "*.c"))
 OBJECTS += $(patsubst %.c, %.o, $(shell find ../../snippets/touch.c))
+OBJECTS += $(patsubst %.c, %.o, $(shell find ../../snippets/platform/calib_file.c))
 OBJECTS += $(patsubst %.c, %.o, $(shell find ../../../ports/eve_arch_beaglebone -name "*.c"))
 
 all: $(TARGET)

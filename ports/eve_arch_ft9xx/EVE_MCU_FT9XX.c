@@ -64,29 +64,43 @@
 // SPI Master pins
 #if defined(__FT900__)
 
-#define PIN_NUM_MISO 30
-#define PIN_NUM_MOSI 29
-#define PIN_NUM_IO2  31
-#define PIN_NUM_IO3  32
-#define PIN_NUM_CLK  27
-#define PIN_NUM_CS   28
-// EVE Powerdown# pin
-#define PIN_NUM_PD   43
-// EVE INT# pin
-#define PIN_NUM_INT  42
+#define EVE_PIN_MISO 30
+#define EVE_PIN_MOSI 29
+#define EVE_PIN_IO2  31
+#define EVE_PIN_IO3  32
+#define EVE_PIN_SCLK  27
+/* Chip select pin */
+#ifndef EVE_PIN_CS
+#define EVE_PIN_CS   28
+#endif  // EVE_PIN_CS
+/* Powerdown pin */
+#ifndef EVE_PIN_PD
+#define EVE_PIN_PD   43
+#endif  // EVE_PIN_PD
+/* Interrupt pin */
+#ifndef EVE_PIN_INT
+#define EVE_PIN_INT  42
+#endif  // EVE_PIN_INT
 
 #elif defined(__FT930__)
 
-#define PIN_NUM_MISO 35
-#define PIN_NUM_MOSI 36
-#define PIN_NUM_IO2  37
-#define PIN_NUM_IO3  38
-#define PIN_NUM_CLK  34
-#define PIN_NUM_CS   30
-// EVE Powerdown# pin
-#define PIN_NUM_PD   15
-// EVE INT# pin
-#define PIN_NUM_INT  14
+#define EVE_PIN_MISO 35
+#define EVE_PIN_MOSI 36
+#define EVE_PIN_IO2  37
+#define EVE_PIN_IO3  38
+#define EVE_PIN_SCLK  34
+/* Chip select pin */
+#ifndef EVE_PIN_CS
+#define EVE_PIN_CS   30
+#endif  // EVE_PIN_CS
+/* Powerdown pin */
+#ifndef EVE_PIN_PD
+#define EVE_PIN_PD   15
+#endif  // EVE_PIN_PD
+/* Interrupt pin */
+#ifndef EVE_PIN_INT
+#define EVE_PIN_INT  14
+#endif  // EVE_PIN_INT
 
 #endif //
 
@@ -108,34 +122,34 @@ int MCU_Init(void)
     sys_enable(sys_device_spi_master);
 
     /* Set CLK pin */
-    gpio_function(PIN_NUM_CLK, pad_spim_sck); /* GPIO27 to SPIM_CLK */
+    gpio_function(EVE_PIN_SCLK, pad_spim_sck); /* GPIO27 to SPIM_CLK */
 
     /* Set CS#, PD#, INT# pins */
 #if defined(__FT900__)
-    gpio_function(PIN_NUM_CS, pad_spim_ss0); /* GPIO28 as CS */
-    gpio_function(PIN_NUM_PD, pad_gpio43); /* GPIO43 as PD */
-    gpio_function(PIN_NUM_INT, pad_gpio42); /* GPIO42 as INT */
+    gpio_function(EVE_PIN_CS, pad_spim_ss0); /* GPIO28 as CS */
+    gpio_function(EVE_PIN_PD, pad_gpio43); /* GPIO43 as PD */
+    gpio_function(EVE_PIN_INT, pad_gpio42); /* GPIO42 as INT */
 #elif defined(__FT930__)
-    gpio_function(PIN_NUM_CS, pad_spim_ss0); /* GPIO30 as CS */
-    gpio_function(PIN_NUM_PD, pad_gpio15); /* GPIO15 as PD */
-    gpio_function(PIN_NUM_INT, pad_gpio14); /* GPIO14 as INT */
+    gpio_function(EVE_PIN_CS, pad_spim_ss0); /* GPIO30 as CS */
+    gpio_function(EVE_PIN_PD, pad_gpio15); /* GPIO15 as PD */
+    gpio_function(EVE_PIN_INT, pad_gpio14); /* GPIO14 as INT */
 #endif
 
     /* Set MISO/MOSI pins */
-    gpio_function(PIN_NUM_MOSI, pad_spim_mosi); /* GPIO29 to SPIM_MOSI */
-    gpio_function(PIN_NUM_MISO, pad_spim_miso); /* GPIO30 to SPIM_MISO */
+    gpio_function(EVE_PIN_MOSI, pad_spim_mosi); /* GPIO29 to SPIM_MOSI */
+    gpio_function(EVE_PIN_MISO, pad_spim_miso); /* GPIO30 to SPIM_MISO */
 
     /* Set pin directions  */
-    gpio_dir(PIN_NUM_CLK, pad_dir_output);
-    gpio_dir(PIN_NUM_CS, pad_dir_output);
-    gpio_dir(PIN_NUM_MOSI, pad_dir_output);
-    gpio_dir(PIN_NUM_MISO, pad_dir_input);
-    gpio_dir(PIN_NUM_PD, pad_dir_output);
-    gpio_dir(PIN_NUM_INT, pad_dir_input);
+    gpio_dir(EVE_PIN_SCLK, pad_dir_output);
+    gpio_dir(EVE_PIN_CS, pad_dir_output);
+    gpio_dir(EVE_PIN_MOSI, pad_dir_output);
+    gpio_dir(EVE_PIN_MISO, pad_dir_input);
+    gpio_dir(EVE_PIN_PD, pad_dir_output);
+    gpio_dir(EVE_PIN_INT, pad_dir_input);
 
     /* CS# & PD# pins write to high */
-    gpio_write(PIN_NUM_CS, 1);
-    gpio_write(PIN_NUM_PD, 1);
+    gpio_write(EVE_PIN_CS, 1);
+    gpio_write(EVE_PIN_PD, 1);
 
     /* Start SPIM interface */
     // Set SPI clock speed to 12.5 MHz - See the notes for EVE_SPI_TIMEOUT in the MCU.h file.
@@ -218,10 +232,10 @@ int MCU_SetSPIMode(uint8_t mode)
     else if (mode == EVE_SPI_QUAD_CHANNEL)
     {
         /* Initialize IO2 and IO3 pad/pin for quad settings */
-        gpio_function(PIN_NUM_IO2, pad_spim_io2); /* GPIO31 to IO2 */
-        gpio_function(PIN_NUM_IO3, pad_spim_io3); /* GPIO32 to IO3 */
-        gpio_dir(PIN_NUM_IO2, pad_dir_output);
-        gpio_dir(PIN_NUM_IO3, pad_dir_output);
+        gpio_function(EVE_PIN_IO2, pad_spim_io2); /* GPIO31 to IO2 */
+        gpio_function(EVE_PIN_IO3, pad_spim_io3); /* GPIO32 to IO3 */
+        gpio_dir(EVE_PIN_IO2, pad_dir_output);
+        gpio_dir(EVE_PIN_IO3, pad_dir_output);
         
         /* QSPI Configuration */
         if (spi_option(SPIM, spi_option_bus_width, 4) != 0)
@@ -276,19 +290,19 @@ inline void MCU_CShigh(void)
 // -------------------------- PD line low --------------------------------------
 inline void MCU_PDlow(void)
 {
-    gpio_write(PIN_NUM_PD, 0);
+    gpio_write(EVE_PIN_PD, 0);
 }
 
 // ------------------------- PD line high --------------------------------------
 inline void MCU_PDhigh(void)
 {
-    gpio_write(PIN_NUM_PD, 1);
+    gpio_write(EVE_PIN_PD, 1);
 }
 
 // ------------------------ interrupt input ------------------------------------
 int MCU_Int(void)
 {
-    return gpio_read(PIN_NUM_INT);  // EVE INT# line
+    return gpio_read(EVE_PIN_INT);  // EVE INT# line
 }
 
 // --------------------- SPI Send and Receive ----------------------------------
